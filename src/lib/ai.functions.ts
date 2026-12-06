@@ -7,22 +7,42 @@ const MAX_PROMPT_CHARS = 12_000;
 
 const itemField = z.string().trim().min(1).max(200);
 
+function logAiFailure(stage: string, reason: string, extra?: Record<string, string | number>) {
+  console.error(JSON.stringify({ source: "pausa.ai", stage, reason, ...extra }));
+}
+
+function anthropicFailureReason(status: number, body: string): string {
+  const lower = body.toLowerCase();
+  if (status === 401 || status === 403) return "anthropic_auth";
+  if (lower.includes("credit") || lower.includes("billing") || lower.includes("insufficient")) {
+    return "anthropic_credits";
+  }
+  if (status === 429) return "anthropic_rate_limit";
+  return "anthropic_http";
+}
+
 async function callClaude(
   systemPrompt: string,
   userPrompt: string,
-  maxTokens = 400,
+  maxTokens: number,
+  stage: string,
 ): Promise<string | RateLimited> {
   if (systemPrompt.length > MAX_PROMPT_CHARS || userPrompt.length > MAX_PROMPT_CHARS) {
+    logAiFailure(stage, "input_too_large");
     throw new Error("INPUT_TOO_LARGE");
   }
+
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    logAiFailure(stage, "missing_api_key");
+    throw new Error("ANTHROPIC_API_KEY is not configured");
+  }
+
   const { enforceLimit } = await import("./rate-limit.server");
   const limit = await enforceLimit("ai");
   if (!limit.ok) {
     return { rateLimited: true, message: rateLimitMessage(limit.retryAfterSeconds) };
   }
-
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -41,7 +61,7 @@ async function callClaude(
 
   if (!res.ok) {
     const txt = await res.text();
-    console.error("Anthropic error", res.status, txt);
+    logAiFailure(stage, anthropicFailureReason(res.status, txt), { status: res.status });
     throw new Error(`Anthropic API error: ${res.status}`);
   }
   const data = (await res.json()) as { content: Array<{ type: string; text: string }> };
@@ -68,10 +88,18 @@ Return ONE of three labels:
 - "invalid" — profanity-only, gibberish, keyboard smash, random symbols, vague non-purchase words ("life", "sad", "whatever"), or anything that does not describe something someone could buy
 
 Output ONLY a single JSON object: {"label":"valid"} or {"label":"needs_more_detail"} or {"label":"invalid"}. No prose.`;
-    const raw = await callClaude(system, `Input: ${data.item}\n\nReturn the JSON object now.`, 60);
+    const raw = await callClaude(
+      system,
+      `Input: ${data.item}\n\nReturn the JSON object now.`,
+      60,
+      "validate",
+    );
     if (isRateLimited(raw)) return raw;
     const match = raw.match(/\{[\s\S]*?\}/);
-    if (!match) return { label: "invalid" as const };
+    if (!match) {
+      logAiFailure("validate", "unparseable");
+      return { label: "invalid" as const };
+    }
     try {
       const parsed = JSON.parse(match[0]) as { label?: string };
       if (
@@ -118,6 +146,7 @@ Output ONLY a single JSON object: {"label":"<one of the five>"}. No prose.`;
       system,
       `Input: ${data.item}${priceText}\n\nReturn the JSON object now.`,
       80,
+      "classify",
     );
     if (isRateLimited(raw)) return raw;
     const match = raw.match(/\{[\s\S]*?\}/);
@@ -129,15 +158,19 @@ Output ONLY a single JSON object: {"label":"<one of the five>"}. No prose.`;
       "discretionary",
     ] as const;
     type Label = (typeof allowed)[number];
-    if (!match) return { label: "discretionary" as Label };
+    if (!match) {
+      logAiFailure("classify", "unparseable");
+      return { label: "discretionary" as Label };
+    }
     try {
       const parsed = JSON.parse(match[0]) as { label?: string };
       if (parsed.label && (allowed as readonly string[]).includes(parsed.label)) {
         return { label: parsed.label as Label };
       }
     } catch {
-      /* fall through */
+      /* logged below */
     }
+    logAiFailure("classify", "unparseable");
     return { label: "discretionary" as Label };
   });
 
@@ -156,15 +189,27 @@ Rules:
 - Phrase so "Yes" is the positive (pro-buy) answer when possible. If "No" is the positive answer (e.g. "Do you already own something similar?"), that is fine.
 - Output ONLY a JSON array of ${count} strings. No prose, no keys, no markdown.`;
 
-    const raw = await callClaude(system, `Item: ${data.item}\n\nReturn the JSON array now.`, 500);
+    const raw = await callClaude(
+      system,
+      `Item: ${data.item}\n\nReturn the JSON array now.`,
+      500,
+      "questions",
+    );
     if (isRateLimited(raw)) return raw;
     let parsed: unknown;
     try {
       parsed = extractJsonArray(raw);
     } catch {
+      logAiFailure("questions", "unparseable");
       throw new Error("Failed to parse questions");
     }
-    const arr = z.array(z.string().min(3).max(160)).length(count).parse(parsed);
+    let arr: string[];
+    try {
+      arr = z.array(z.string().min(3).max(160)).length(count).parse(parsed);
+    } catch {
+      logAiFailure("questions", "unparseable");
+      throw new Error("Failed to parse questions");
+    }
     return { questions: arr.map((q) => q.replace(/^["']|["']$/g, "").trim()) };
   });
 
@@ -189,15 +234,22 @@ Rules:
 - Tailored to the item and the tentative decision.
 - Output ONLY a JSON array of ${count} strings. No prose, no markdown.`;
     const prompt = `Item: ${data.item}\nTentative decision: ${data.decision}\nAlready asked / signals: ${data.signals.join("; ")}\n\nReturn the JSON array now.`;
-    const raw = await callClaude(system, prompt, 400);
+    const raw = await callClaude(system, prompt, 400, "deep_questions");
     if (isRateLimited(raw)) return raw;
     let parsed: unknown;
     try {
       parsed = extractJsonArray(raw);
     } catch {
+      logAiFailure("deep_questions", "unparseable");
       throw new Error("Failed to parse deep questions");
     }
-    const arr = z.array(z.string().min(3).max(180)).length(count).parse(parsed);
+    let arr: string[];
+    try {
+      arr = z.array(z.string().min(3).max(180)).length(count).parse(parsed);
+    } catch {
+      logAiFailure("deep_questions", "unparseable");
+      throw new Error("Failed to parse deep questions");
+    }
     return { questions: arr.map((q) => q.replace(/^["']|["']$/g, "").trim()) };
   });
 
@@ -220,7 +272,12 @@ export const generateExplanation = createServerFn({ method: "POST" })
       ? `You write a focused 2–3 sentence explanation (max 60 words) of a buying decision, citing the strongest signals. Calm, practical, non-judgmental. No preamble, no quotes, no emojis, no bullet points. ${consistencyRule}`
       : `You write ONE short sentence (max 20 words) explaining a buying decision. Tone: calm, practical, non-judgmental. No preamble, no quotes, no emojis. ${consistencyRule}`;
     const prompt = `Item: ${data.item}\nVerdict: ${data.decision}\nAll answers and signals: ${data.signals.join("; ")}\n\nWrite the explanation that supports the verdict "${data.decision}".`;
-    const text = await callClaude(system, prompt, data.deep ? 350 : 200);
+    const text = await callClaude(
+      system,
+      prompt,
+      data.deep ? 350 : 200,
+      data.deep ? "deep_explanation" : "explanation",
+    );
     if (isRateLimited(text)) return text;
     const cleaned = text.replace(/^["']|["']$/g, "").trim();
     return {

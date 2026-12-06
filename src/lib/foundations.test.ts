@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { analyticsEventSchema } from "./analytics-events.ts";
 import {
   AI_RULES,
+  DEEP_CHECK_AI_CALLS,
   chargeLimit,
   isRateLimited,
   rateLimitMessage,
@@ -31,8 +32,16 @@ async function charge(store: ReturnType<typeof memoryStore>, key: string, at: nu
   });
 }
 
+const minute = AI_RULES.find((rule) => rule.id === "minute");
+const tenMinutes = AI_RULES.find((rule) => rule.id === "tenMinutes");
+const day = AI_RULES.find((rule) => rule.id === "day");
+assert.ok(minute && tenMinutes && day);
+assert.equal(DEEP_CHECK_AI_CALLS, 5);
+assert.ok(minute.limit >= 5 * DEEP_CHECK_AI_CALLS, "at least 5 full deep checks per minute");
+assert.ok(day.limit >= 40 * DEEP_CHECK_AI_CALLS, "at least 40 full deep checks per day");
+
 const store = memoryStore();
-for (let i = 0; i < 12; i++) {
+for (let i = 0; i < minute.limit; i++) {
   const decision = await charge(store, "alice", now);
   assert.equal(decision.ok, true, `call ${i + 1} should be allowed`);
 }
@@ -46,15 +55,16 @@ const other = await charge(store, "bob", now);
 assert.equal(other.ok, true, "a different address has its own counter");
 
 let at = now;
-for (let window = 0; window < 3; window++) {
-  for (let i = 0; i < 12; i++) {
+const bursts = Math.floor(tenMinutes.limit / minute.limit);
+for (let window = 0; window < bursts; window++) {
+  for (let i = 0; i < minute.limit; i++) {
     const decision = await charge(store, "carol", at);
     assert.equal(decision.ok, true, `carol window ${window} call ${i + 1}`);
   }
   at += 60_000;
 }
 const tenMinuteBlock = await charge(store, "carol", at);
-assert.equal(tenMinuteBlock.ok, false, "36 calls in 10 minutes should block the next one");
+assert.equal(tenMinuteBlock.ok, false, "the 10-minute window should stop a sustained burst");
 
 const dayRules = [{ id: "day", limit: 2, windowMs: 86_400_000 }];
 const dayStore = memoryStore();

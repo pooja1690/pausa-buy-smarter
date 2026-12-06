@@ -22,19 +22,26 @@ export type RateLimited = {
 };
 
 /**
- * One completed check uses about 3 AI calls (classify, questions, explanation).
- * A deep check adds about 2 more. These windows allow a few real checks and
- * stop a script from burning the API key.
+ * A full deep check from the website is 5 AI calls:
+ * classify, questions, explanation, deep questions, deep explanation.
+ * validateItem is also limited, but the site and the extension do not call it.
+ * The extension only opens the site.
+ *
+ * Headroom: 8 deep checks per minute (above 5) and 50 per day (above 40),
+ * so a few retries still fit. The 10-minute window stops a script that
+ * keeps going after a couple of those bursts.
  */
+export const DEEP_CHECK_AI_CALLS = 5;
+
 export const AI_RULES: readonly LimitRule[] = [
-  { id: "minute", limit: 12, windowMs: 60_000 },
-  { id: "tenMinutes", limit: 36, windowMs: 10 * 60_000 },
-  { id: "day", limit: 120, windowMs: 24 * 60 * 60_000 },
+  { id: "minute", limit: DEEP_CHECK_AI_CALLS * 8, windowMs: 60_000 },
+  { id: "tenMinutes", limit: DEEP_CHECK_AI_CALLS * 24, windowMs: 10 * 60_000 },
+  { id: "day", limit: DEEP_CHECK_AI_CALLS * 50, windowMs: 24 * 60 * 60_000 },
 ];
 
-/** Last-resort cap for a single server instance if addresses cannot be told apart. */
+/** Last-resort cap for one server instance when addresses cannot be told apart. */
 export const AI_ISOLATE_RULES: readonly LimitRule[] = [
-  { id: "minute", limit: 180, windowMs: 60_000 },
+  { id: "minute", limit: 400, windowMs: 60_000 },
 ];
 
 export const ANALYTICS_RULES: readonly LimitRule[] = [
