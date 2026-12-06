@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, History, Loader2, Pause, Sparkles, Telescope } from "lucide-react";
+import { PrivacyLink } from "@/components/privacy-link";
 import { cn } from "@/lib/utils";
 import {
   ANSWER_OPTIONS,
@@ -14,6 +15,9 @@ import {
   type Decision,
 } from "@/lib/pausa";
 import { generateQuestions, generateDeepQuestions, generateExplanation, classifyPurchase } from "@/lib/ai.functions";
+import { trackAnalytics } from "@/lib/analytics.functions";
+import type { AnalyticsEvent } from "@/lib/analytics-events";
+import { isRateLimited } from "@/lib/rate-limit";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -67,6 +71,7 @@ const FALLBACK_DEEP = [
 function PausaApp() {
   const [step, setStep] = useState<Step>("entry");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [limitMessage, setLimitMessage] = useState<string | null>(null);
   const [validating, setValidating] = useState(false);
   const [embed, setEmbed] = useState(false);
 
@@ -90,6 +95,11 @@ function PausaApp() {
   const fetchDeepQuestions = useServerFn(generateDeepQuestions);
   const fetchExplanation = useServerFn(generateExplanation);
   const fetchClassify = useServerFn(classifyPurchase);
+  const track = useServerFn(trackAnalytics);
+
+  function record(event: AnalyticsEvent) {
+    void track({ data: event }).catch(() => {});
+  }
 
   const navigate = useNavigate();
 
@@ -222,10 +232,17 @@ function PausaApp() {
     void startFlow(itemArg, priceArg);
   };
 
+  function showEssential() {
+    record({ name: "verdict_started" });
+    record({ name: "verdict_completed", outcome: "BUY", kind: "essential" });
+    setStep("essential-result");
+  }
+
   async function startFlow(itemOverride?: string, priceOverride?: string) {
     const trimmed = (itemOverride ?? item).trim();
     const priceStr = priceOverride ?? price;
     setValidationError(null);
+    setLimitMessage(null);
     if (!trimmed) {
       setValidationError(INVALID_MSG);
       return;
@@ -247,11 +264,16 @@ function PausaApp() {
       setValidating(true);
       try {
         const r = await fetchClassify({ data: { item: trimmed, price: priceNum } });
+        if (isRateLimited(r)) {
+          setLimitMessage(r.message);
+          return;
+        }
         label = r.label;
       } catch {
         label = "discretionary";
+      } finally {
+        setValidating(false);
       }
-      setValidating(false);
     }
     if (label === "invalid") {
       setValidationError(INVALID_MSG);
@@ -262,7 +284,7 @@ function PausaApp() {
       return;
     }
     if (label === "routine_essential") {
-      setStep("essential-result");
+      showEssential();
       return;
     }
     if (label === "ambiguous_essential") {
@@ -285,10 +307,16 @@ function PausaApp() {
     let qs: string[] = FALLBACK_QUESTIONS;
     try {
       const r = await fetchQuestions({ data: { item: trimmed, count: QUICK_COUNT } });
+      if (isRateLimited(r)) {
+        setLimitMessage(r.message);
+        setStep("entry");
+        return;
+      }
       if (r.questions?.length === QUICK_COUNT) qs = r.questions;
     } catch {
       /* keep fallback */
     }
+    record({ name: "verdict_started" });
     setQuestions(qs);
     setStep("questions");
   }
@@ -320,14 +348,17 @@ function PausaApp() {
     const priceNum = price ? parseFloat(price) : undefined;
     const signals = buildSignals(item.trim(), questions, allAnswers, priceNum);
     let explanation = fallbackExplanation(decision);
+    let notice: string | null = null;
     try {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals },
       });
-      if (r.explanation) explanation = r.explanation;
+      if (isRateLimited(r)) notice = r.message;
+      else if (r.explanation) explanation = r.explanation;
     } catch {
       /* keep fallback */
     }
+    setLimitMessage(notice);
     const id = crypto.randomUUID();
     const estUses = estimateUses(allAnswers[0]);
     addRecord({
@@ -342,6 +373,7 @@ function PausaApp() {
       questions,
     });
     setResult({ decision, explanation, id, estUses, deep: false });
+    record({ name: "verdict_completed", outcome: decision, kind: "questions" });
     setStep("result");
   }
 
@@ -367,6 +399,11 @@ function PausaApp() {
       const res = await fetchDeepQuestions({
         data: { item: item.trim(), decision: r.decision, signals, count: remaining as 1 | 2 | 3 },
       });
+      if (isRateLimited(res)) {
+        setLimitMessage(res.message);
+        setStep("result");
+        return;
+      }
       if (res.questions?.length === remaining) dq = res.questions;
     } catch {
       /* keep fallback */
@@ -395,16 +432,20 @@ function PausaApp() {
     const priceNum = price ? parseFloat(price) : undefined;
     const signals = buildSignals(item.trim(), allQuestions, allAnswers, priceNum);
     let explanation = fallbackExplanation(decision);
+    let notice: string | null = null;
     try {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals, deep: true },
       });
-      if (r.explanation) explanation = r.explanation;
+      if (isRateLimited(r)) notice = r.message;
+      else if (r.explanation) explanation = r.explanation;
     } catch {
       /* keep fallback */
     }
+    setLimitMessage(notice);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
     setResult({ ...result, decision, explanation, deep: true });
+    record({ name: "verdict_completed", outcome: decision, kind: "deep" });
     setStep("result");
   }
 
@@ -412,6 +453,8 @@ function PausaApp() {
     setStep("entry");
     setItem("");
     setPrice("");
+    setValidationError(null);
+    setLimitMessage(null);
     setAnswers([]);
     setQuestions([]);
     setQIndex(0);
@@ -449,13 +492,16 @@ function PausaApp() {
             </div>
             <span className="font-display text-lg font-semibold">PAUSA</span>
           </Link>
-          <Link
-            to="/history"
-            className="flex items-center gap-1.5 text-sm font-light text-foreground hover:opacity-70 transition-colors"
-          >
-            <History className="h-4 w-4" />
-            History
-          </Link>
+          <div className="flex items-center gap-4">
+            <PrivacyLink />
+            <Link
+              to="/history"
+              className="flex items-center gap-1.5 text-sm font-light text-foreground hover:opacity-70 transition-colors"
+            >
+              <History className="h-4 w-4" />
+              History
+            </Link>
+          </div>
         </header>
       )}
 
@@ -466,10 +512,11 @@ function PausaApp() {
           setItem={(v) => {
             setItem(v);
             if (validationError) setValidationError(null);
+            if (limitMessage) setLimitMessage(null);
           }}
           setPrice={setPrice}
           onStart={startFlow}
-          error={validationError}
+          error={limitMessage ?? validationError}
           submitting={validating}
         />
 
@@ -478,7 +525,7 @@ function PausaApp() {
       {step === "essential-check" && (
         <EssentialCheckScreen
           item={item.trim()}
-          onYes={() => setStep("essential-result")}
+          onYes={showEssential}
           onUpgrade={() => runDiscretionaryQuestionnaire()}
           onUnsure={() => runDiscretionaryQuestionnaire()}
           onBack={() => setStep("entry")}
@@ -535,6 +582,7 @@ function PausaApp() {
           onReset={reset}
           onHistory={() => navigate({ to: "/history" })}
           onInvest={() => setStep("invest")}
+          notice={limitMessage}
         />
       )}
 
@@ -568,7 +616,7 @@ function ExtensionLink() {
       .catch(() => alert("Sorry — couldn't download. Try again."));
   }
   return (
-    <footer className="pt-10 pb-2 text-center">
+    <footer className="pt-10 pb-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
       <button
         onClick={download}
         type="button"
@@ -577,6 +625,7 @@ function ExtensionLink() {
       >
         Get the Chrome extension
       </button>
+      <PrivacyLink subtle />
     </footer>
   );
 }
@@ -652,6 +701,7 @@ function EntryScreen({
           <input
             autoFocus
             value={item}
+            maxLength={200}
             onChange={(e) => setItem(e.target.value)}
             placeholder="e.g. wireless headphones"
             aria-invalid={!!error}
@@ -675,6 +725,7 @@ function EntryScreen({
           <input
             inputMode="decimal"
             value={price}
+            maxLength={12}
             onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
             placeholder="Price (optional)"
             className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
@@ -853,6 +904,7 @@ function ResultScreen({
   onReset,
   onHistory,
   onInvest,
+  notice,
 }: {
   item: string;
   price?: number;
@@ -863,6 +915,7 @@ function ResultScreen({
   onReset: () => void;
   onHistory: () => void;
   onInvest: () => void;
+  notice?: string | null;
 }) {
   const meta = decisionMeta[decision];
   const cpu = price && estUses ? price / estUses : null;
@@ -910,6 +963,12 @@ function ResultScreen({
           </p>
         )}
       </div>
+
+      {notice ? (
+        <p className="mb-4 text-sm font-light leading-snug" style={{ color: "#b45a4a" }}>
+          {notice}
+        </p>
+      ) : null}
 
       <div className="mt-auto space-y-3">
         <button

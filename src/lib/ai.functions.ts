@@ -1,9 +1,26 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
 
 const MODEL = "claude-sonnet-4-5";
+const MAX_PROMPT_CHARS = 12_000;
 
-async function callClaude(systemPrompt: string, userPrompt: string, maxTokens = 400): Promise<string> {
+const itemField = z.string().trim().min(1).max(200);
+
+async function callClaude(
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens = 400,
+): Promise<string | RateLimited> {
+  if (systemPrompt.length > MAX_PROMPT_CHARS || userPrompt.length > MAX_PROMPT_CHARS) {
+    throw new Error("INPUT_TOO_LARGE");
+  }
+  const { enforceLimit } = await import("./rate-limit.server");
+  const limit = await enforceLimit("ai");
+  if (!limit.ok) {
+    return { rateLimited: true, message: rateLimitMessage(limit.retryAfterSeconds) };
+  }
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
 
@@ -41,9 +58,7 @@ function extractJsonArray(text: string): unknown {
 }
 
 export const validateItem = createServerFn({ method: "POST" })
-  .inputValidator((d: { item: string }) =>
-    z.object({ item: z.string().min(1).max(200) }).parse(d),
-  )
+  .inputValidator((d: { item: string }) => z.object({ item: itemField }).parse(d))
   .handler(async ({ data }) => {
     const system = `You classify whether a user's input describes a real, specific purchase candidate — an item, product, service, experience, subscription, trip, gift, or shopping category that someone could reasonably spend money on.
 
@@ -54,11 +69,16 @@ Return ONE of three labels:
 
 Output ONLY a single JSON object: {"label":"valid"} or {"label":"needs_more_detail"} or {"label":"invalid"}. No prose.`;
     const raw = await callClaude(system, `Input: ${data.item}\n\nReturn the JSON object now.`, 60);
+    if (isRateLimited(raw)) return raw;
     const match = raw.match(/\{[\s\S]*?\}/);
     if (!match) return { label: "invalid" as const };
     try {
       const parsed = JSON.parse(match[0]) as { label?: string };
-      if (parsed.label === "valid" || parsed.label === "needs_more_detail" || parsed.label === "invalid") {
+      if (
+        parsed.label === "valid" ||
+        parsed.label === "needs_more_detail" ||
+        parsed.label === "invalid"
+      ) {
         return { label: parsed.label };
       }
     } catch {
@@ -69,7 +89,12 @@ Output ONLY a single JSON object: {"label":"valid"} or {"label":"needs_more_deta
 
 export const classifyPurchase = createServerFn({ method: "POST" })
   .inputValidator((d: { item: string; price?: number }) =>
-    z.object({ item: z.string().min(1).max(200), price: z.number().nonnegative().optional() }).parse(d),
+    z
+      .object({
+        item: itemField,
+        price: z.number().finite().nonnegative().max(10_000_000).optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     const system = `You classify a user's purchase candidate into ONE of five labels for a mindful spending app.
@@ -89,10 +114,21 @@ Rules:
 
 Output ONLY a single JSON object: {"label":"<one of the five>"}. No prose.`;
     const priceText = data.price != null ? ` (price: $${data.price})` : "";
-    const raw = await callClaude(system, `Input: ${data.item}${priceText}\n\nReturn the JSON object now.`, 80);
+    const raw = await callClaude(
+      system,
+      `Input: ${data.item}${priceText}\n\nReturn the JSON object now.`,
+      80,
+    );
+    if (isRateLimited(raw)) return raw;
     const match = raw.match(/\{[\s\S]*?\}/);
-    const allowed = ["invalid", "needs_more_detail", "routine_essential", "ambiguous_essential", "discretionary"] as const;
-    type Label = typeof allowed[number];
+    const allowed = [
+      "invalid",
+      "needs_more_detail",
+      "routine_essential",
+      "ambiguous_essential",
+      "discretionary",
+    ] as const;
+    type Label = (typeof allowed)[number];
     if (!match) return { label: "discretionary" as Label };
     try {
       const parsed = JSON.parse(match[0]) as { label?: string };
@@ -107,7 +143,7 @@ Output ONLY a single JSON object: {"label":"<one of the five>"}. No prose.`;
 
 export const generateQuestions = createServerFn({ method: "POST" })
   .inputValidator((d: { item: string; count?: number }) =>
-    z.object({ item: z.string().min(1).max(200), count: z.number().int().min(3).max(5).optional() }).parse(d),
+    z.object({ item: itemField, count: z.number().int().min(3).max(5).optional() }).parse(d),
   )
   .handler(async ({ data }) => {
     const count = data.count ?? 4;
@@ -121,6 +157,7 @@ Rules:
 - Output ONLY a JSON array of ${count} strings. No prose, no keys, no markdown.`;
 
     const raw = await callClaude(system, `Item: ${data.item}\n\nReturn the JSON array now.`, 500);
+    if (isRateLimited(raw)) return raw;
     let parsed: unknown;
     try {
       parsed = extractJsonArray(raw);
@@ -136,9 +173,9 @@ export const generateDeepQuestions = createServerFn({ method: "POST" })
     (d: { item: string; decision: "BUY" | "WAIT" | "SKIP"; signals: string[]; count?: number }) =>
       z
         .object({
-          item: z.string().min(1).max(200),
+          item: itemField,
           decision: z.enum(["BUY", "WAIT", "SKIP"]),
-          signals: z.array(z.string().max(200)).max(10),
+          signals: z.array(z.string().trim().max(200)).max(10),
           count: z.number().int().min(1).max(3).optional(),
         })
         .parse(d),
@@ -153,6 +190,7 @@ Rules:
 - Output ONLY a JSON array of ${count} strings. No prose, no markdown.`;
     const prompt = `Item: ${data.item}\nTentative decision: ${data.decision}\nAlready asked / signals: ${data.signals.join("; ")}\n\nReturn the JSON array now.`;
     const raw = await callClaude(system, prompt, 400);
+    if (isRateLimited(raw)) return raw;
     let parsed: unknown;
     try {
       parsed = extractJsonArray(raw);
@@ -168,9 +206,9 @@ export const generateExplanation = createServerFn({ method: "POST" })
     (d: { item: string; decision: "BUY" | "WAIT" | "SKIP"; signals: string[]; deep?: boolean }) =>
       z
         .object({
-          item: z.string().min(1).max(200),
+          item: itemField,
           decision: z.enum(["BUY", "WAIT", "SKIP"]),
-          signals: z.array(z.string().max(200)).max(16),
+          signals: z.array(z.string().trim().max(200)).max(16),
           deep: z.boolean().optional(),
         })
         .parse(d),
@@ -183,6 +221,9 @@ export const generateExplanation = createServerFn({ method: "POST" })
       : `You write ONE short sentence (max 20 words) explaining a buying decision. Tone: calm, practical, non-judgmental. No preamble, no quotes, no emojis. ${consistencyRule}`;
     const prompt = `Item: ${data.item}\nVerdict: ${data.decision}\nAll answers and signals: ${data.signals.join("; ")}\n\nWrite the explanation that supports the verdict "${data.decision}".`;
     const text = await callClaude(system, prompt, data.deep ? 350 : 200);
+    if (isRateLimited(text)) return text;
     const cleaned = text.replace(/^["']|["']$/g, "").trim();
-    return { explanation: data.deep ? cleaned.slice(0, 600) : cleaned.split("\n")[0].slice(0, 240) };
+    return {
+      explanation: data.deep ? cleaned.slice(0, 600) : cleaned.split("\n")[0].slice(0, 240),
+    };
   });
