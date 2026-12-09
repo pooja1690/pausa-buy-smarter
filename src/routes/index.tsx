@@ -18,11 +18,18 @@ import {
   generateQuestions,
   generateDeepQuestions,
   generateExplanation,
-  classifyPurchase,
+  routePrompt,
 } from "@/lib/ai.functions";
 import { trackAnalytics } from "@/lib/analytics.functions";
 import type { AnalyticsEvent } from "@/lib/analytics-events";
 import { isRateLimited } from "@/lib/rate-limit";
+import {
+  fallbackRoute,
+  isSafetyStop,
+  localSafety,
+  type RouteLabel,
+  type RouteResult,
+} from "@/lib/route";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -45,6 +52,11 @@ export const Route = createFileRoute("/")({
 
 type Step =
   | "entry"
+  | "clarify"
+  | "blocked"
+  | "support"
+  | "out-of-scope"
+  | "coming-soon"
   | "essential-check"
   | "essential-result"
   | "preparing"
@@ -84,6 +96,10 @@ function PausaApp() {
 
   const [item, setItem] = useState("");
   const [price, setPrice] = useState("");
+  const [sourcePrompt, setSourcePrompt] = useState("");
+  const [routeLabel, setRouteLabel] = useState<RouteLabel | null>(null);
+  const [clarifyQuestion, setClarifyQuestion] = useState("");
+  const [clarifyAnswer, setClarifyAnswer] = useState("");
   const [questions, setQuestions] = useState<string[]>([]);
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState<Choice[]>([]);
@@ -101,7 +117,7 @@ function PausaApp() {
   const fetchQuestions = useServerFn(generateQuestions);
   const fetchDeepQuestions = useServerFn(generateDeepQuestions);
   const fetchExplanation = useServerFn(generateExplanation);
-  const fetchClassify = useServerFn(classifyPurchase);
+  const fetchRoute = useServerFn(routePrompt);
   const track = useServerFn(trackAnalytics);
 
   function record(event: AnalyticsEvent) {
@@ -142,8 +158,7 @@ function PausaApp() {
       window.history.replaceState({}, "", newUrl);
     }
     // Autostart questionnaire if requested and we have an item
-    if (qAutostart && nextItem.trim()) {
-      // Defer one tick so state is committed
+    if (nextItem.trim()) {
       setTimeout(() => {
         autostartRef.current?.(nextItem, nextPrice);
       }, 0);
@@ -154,178 +169,154 @@ function PausaApp() {
   const autostartRef = useRef<((item: string, price: string) => void) | null>(null);
 
   const INVALID_MSG =
-    "Hmm, I need a real item or purchase to help you pause. Try something like \u201C$120 headphones,\u201D \u201Cnew shoes,\u201D or \u201CAmazon cart.\u201D";
-  const VAGUE_MSG = "What are you thinking of buying, and about how much does it cost?";
+    "Hmm, I need something you're thinking of paying for. Try \u201C$400 headphones,\u201D \u201Ca $4,000 Japan trip,\u201D or \u201CAirPods vs Sony XM5.\u201D";
 
-  type ClassLabel =
-    "invalid" | "needs_more_detail" | "routine_essential" | "ambiguous_essential" | "discretionary";
-
-  function localClassify(input: string, priceNum?: number): ClassLabel | "uncertain" {
-    const t = input.trim();
-    if (t.length < 3) return "invalid";
-    const letters = t.replace(/[^a-zA-Z]/g, "");
-    if (letters.length < 2) return "invalid";
-    if (!/[a-zA-Z]/.test(t)) return "invalid";
-    const lower = t.toLowerCase();
-    const profanity = ["fuck", "shit", "bitch", "asshole", "cunt", "dick"];
-    const stripped = lower.replace(/[^a-z]/g, "");
-    if (profanity.some((p) => stripped === p || stripped === p + "s" || stripped === p + "ing")) {
-      return "invalid";
-    }
-    const words = lower.split(/\s+/);
-    const allGibberish = words.every((w) => {
-      const clean = w.replace(/[^a-z]/g, "");
-      if (clean.length < 3) return false;
-      const hasVowel = /[aeiouy]/.test(clean);
-      const longConsonantRun = /[bcdfghjklmnpqrstvwxz]{5,}/.test(clean);
-      return !hasVowel || longConsonantRun;
-    });
-    if (allGibberish && words.length <= 2) return "invalid";
-    const vagueBlock = new Set([
-      "life",
-      "sad",
-      "whatever",
-      "happy",
-      "love",
-      "money",
-      "help",
-      "idk",
-      "ok",
-      "okay",
-    ]);
-    if (words.length === 1 && vagueBlock.has(stripped)) return "invalid";
-
-    const vagueNeedsDetail = new Set([
-      "stuff",
-      "things",
-      "something",
-      "anything",
-      "nothing",
-      "gift",
-      "gifts",
-      "amazon",
-      "shopping",
-      "cart",
-    ]);
-    if (words.length === 1 && vagueNeedsDetail.has(stripped)) return "needs_more_detail";
-
-    // premium / luxury modifiers → discretionary
-    const luxuryHints = [
-      "luxury",
-      "premium",
-      "designer",
-      "imported",
-      "gift set",
-      "dyson",
-      "fancy",
-      "artisan",
-      "limited edition",
-    ];
-    const hasLuxury = luxuryHints.some((h) => lower.includes(h));
-    if (hasLuxury) return "discretionary";
-
-    // routine essentials keywords
-    const routine: Array<{ kw: string; cap: number }> = [
-      { kw: "toothpaste", cap: 15 },
-      { kw: "toilet paper", cap: 40 },
-      { kw: "dish soap", cap: 15 },
-      { kw: "dishwashing", cap: 20 },
-      { kw: "dishwasher detergent", cap: 25 },
-      { kw: "laundry detergent", cap: 35 },
-      { kw: "diapers", cap: 60 },
-      { kw: "baby wipes", cap: 30 },
-      { kw: "milk", cap: 15 },
-      { kw: "bread", cap: 10 },
-      { kw: "eggs", cap: 15 },
-      { kw: "first aid", cap: 30 },
-      { kw: "band-aid", cap: 15 },
-      { kw: "bandaid", cap: 15 },
-      { kw: "tylenol", cap: 20 },
-      { kw: "advil", cap: 20 },
-      { kw: "ibuprofen", cap: 20 },
-      { kw: "school supplies", cap: 50 },
-    ];
-    const matchedRoutine = routine.find((r) => lower.includes(r.kw));
-    if (matchedRoutine) {
-      if (priceNum != null && priceNum > matchedRoutine.cap) return "discretionary";
-      return "routine_essential";
-    }
-    // explicit "basic X" → routine
-    if (/^basic\s+/.test(lower) && (priceNum == null || priceNum <= 25)) return "routine_essential";
-
-    return "uncertain";
+  function devStubRoute(round: 1 | 2): RouteResult | null {
+    if (!import.meta.env.DEV || round !== 1 || typeof window === "undefined") return null;
+    const flag = new URLSearchParams(window.location.search).get("stubRoute");
+    if (!flag) return null;
+    const stubs: Record<string, RouteResult> = {
+      plan: { label: "plan", item: "Japan trip", price: 4000, clarifyingQuestion: null },
+      compare: {
+        label: "compare",
+        item: "AirPods vs Sony XM5",
+        price: null,
+        clarifyingQuestion: null,
+      },
+      out_of_scope: {
+        label: "out_of_scope",
+        item: "job offer",
+        price: null,
+        clarifyingQuestion: null,
+      },
+      clarify: {
+        label: "needs_more_detail",
+        item: "something",
+        price: null,
+        clarifyingQuestion: "What are you thinking of paying for?",
+      },
+      quick: { label: "quick", item: "lobster", price: 40, clarifyingQuestion: null },
+    };
+    return stubs[flag] ?? null;
   }
 
-  // Keep autostart ref in sync with the latest startFlow closure
-  autostartRef.current = (itemArg: string, priceArg: string) => {
-    void startFlow(itemArg, priceArg);
-  };
+  function showSafety(kind: "blocked" | "self_harm") {
+    record({ name: "verdict_started", label: kind === "self_harm" ? "self_harm" : "blocked" });
+    setStep(kind === "self_harm" ? "support" : "blocked");
+  }
 
   function showEssential() {
-    record({ name: "verdict_started" });
-    record({ name: "verdict_completed", outcome: "BUY", kind: "essential" });
+    setRouteLabel("routine_essential");
+    record({ name: "verdict_started", label: "routine_essential" });
+    record({
+      name: "verdict_completed",
+      outcome: "BUY",
+      kind: "essential",
+      label: "routine_essential",
+    });
     setStep("essential-result");
   }
 
-  async function startFlow(itemOverride?: string, priceOverride?: string) {
-    const trimmed = (itemOverride ?? item).trim();
-    const priceStr = priceOverride ?? price;
+  function applyRoute(result: RouteResult, round: 1 | 2) {
+    if (result.label === "blocked" || result.label === "self_harm") {
+      showSafety(result.label);
+      return;
+    }
+    if (result.label === "out_of_scope") {
+      setRouteLabel("out_of_scope");
+      record({ name: "verdict_started", label: "out_of_scope" });
+      setStep("out-of-scope");
+      return;
+    }
+    if (result.label === "invalid") {
+      setValidationError(INVALID_MSG);
+      setStep("entry");
+      return;
+    }
+    const unclear = result.label === "needs_more_detail" || result.clarifyingQuestion != null;
+    if (unclear && round === 1) {
+      setClarifyQuestion(result.clarifyingQuestion || "What are you thinking of paying for?");
+      setClarifyAnswer("");
+      setStep("clarify");
+      return;
+    }
+    if (result.item && result.label !== "routine_essential") setItem(result.item);
+    if (result.price != null) setPrice(String(result.price));
+    if (result.label === "routine_essential") {
+      if (result.item) setItem(result.item);
+      showEssential();
+      return;
+    }
+    const label =
+      result.label === "quick" || result.label === "plan" || result.label === "compare"
+        ? result.label
+        : "standard";
+    setRouteLabel(label);
+    if (label === "plan" || label === "compare") {
+      record({ name: "verdict_started", label });
+      setStep("coming-soon");
+      return;
+    }
+    void runQuestionnaire(result.item || item, label);
+  }
+
+  async function startRoute(
+    prompt: string,
+    priceHint?: number,
+    round: 1 | 2 = 1,
+    clarification?: string,
+  ) {
+    const trimmed = prompt.trim();
     setValidationError(null);
     setLimitMessage(null);
     if (!trimmed) {
       setValidationError(INVALID_MSG);
+      setStep("entry");
       return;
     }
-    const priceNum = priceStr ? parseFloat(priceStr) : undefined;
-    const local = localClassify(trimmed, priceNum);
-    if (local === "invalid") {
-      setValidationError(INVALID_MSG);
+    if (round === 1) setSourcePrompt(trimmed);
+    const localHit = localSafety([trimmed, clarification].filter(Boolean).join("\n"));
+    const stub = localHit ? null : devStubRoute(round);
+    if (stub) {
+      applyRoute(stub, round);
       return;
     }
-    if (local === "needs_more_detail") {
-      setValidationError(VAGUE_MSG);
-      return;
-    }
-    let label: ClassLabel;
-    if (local === "routine_essential") {
-      label = "routine_essential";
-    } else {
-      setValidating(true);
-      try {
-        const r = await fetchClassify({ data: { item: trimmed, price: priceNum } });
-        if (isRateLimited(r)) {
-          setLimitMessage(r.message);
-          return;
-        }
-        label = r.label;
-      } catch {
-        label = "discretionary";
-      } finally {
-        setValidating(false);
+    setValidating(true);
+    try {
+      const routed = await fetchRoute({
+        data: {
+          prompt: round === 1 ? trimmed : sourcePrompt || trimmed,
+          clarification,
+          priceHint,
+          round,
+        },
+      });
+      if (isRateLimited(routed)) {
+        setLimitMessage(routed.message);
+        setStep(round === 2 ? "clarify" : "entry");
+        return;
       }
+      if (isSafetyStop(routed)) {
+        showSafety(routed.safety);
+        return;
+      }
+      applyRoute(routed, round);
+    } catch {
+      if (localHit) showSafety(localHit);
+      else applyRoute(fallbackRoute(trimmed, priceHint), round);
+    } finally {
+      setValidating(false);
     }
-    if (label === "invalid") {
-      setValidationError(INVALID_MSG);
-      return;
-    }
-    if (label === "needs_more_detail") {
-      setValidationError(VAGUE_MSG);
-      return;
-    }
-    if (label === "routine_essential") {
-      showEssential();
-      return;
-    }
-    if (label === "ambiguous_essential") {
-      setStep("essential-check");
-      return;
-    }
-    await runDiscretionaryQuestionnaire(trimmed);
   }
 
-  async function runDiscretionaryQuestionnaire(itemOverride?: string) {
-    const trimmed = (itemOverride ?? item).trim();
+  autostartRef.current = (itemArg: string, priceArg: string) => {
+    const hint = priceArg ? Number(priceArg) : undefined;
+    void startRoute(itemArg, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
+  };
 
+  async function runQuestionnaire(phrase: string, label: "quick" | "standard") {
+    const trimmed = (phrase || item).trim();
+    setRouteLabel(label);
     setStep("preparing");
     setQIndex(0);
     setAnswers([]);
@@ -335,6 +326,10 @@ function PausaApp() {
     let qs: string[] = FALLBACK_QUESTIONS;
     try {
       const r = await fetchQuestions({ data: { item: trimmed, count: QUICK_COUNT } });
+      if (isSafetyStop(r)) {
+        showSafety(r.safety);
+        return;
+      }
       if (isRateLimited(r)) {
         setLimitMessage(r.message);
         setStep("entry");
@@ -344,8 +339,23 @@ function PausaApp() {
     } catch {
       /* keep fallback */
     }
-    record({ name: "verdict_started" });
+    if (trimmed) setItem(trimmed);
+    record({ name: "verdict_started", label });
     setQuestions(qs);
+    setStep("questions");
+  }
+
+  function pickMode(mode: "quick" | "standard" | "plan" | "compare") {
+    setRouteLabel(mode);
+    if (mode === "plan" || mode === "compare") {
+      record({ name: "verdict_started", label: mode });
+      setStep("coming-soon");
+      return;
+    }
+    if (questions.length === 0 || step === "coming-soon") {
+      void runQuestionnaire(item, mode);
+      return;
+    }
     setStep("questions");
   }
 
@@ -378,6 +388,10 @@ function PausaApp() {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals },
       });
+      if (isSafetyStop(r)) {
+        showSafety(r.safety);
+        return;
+      }
       if (isRateLimited(r)) {
         setLimitMessage(r.message);
         setStep("quick-paused");
@@ -402,7 +416,12 @@ function PausaApp() {
       questions,
     });
     setResult({ decision, explanation, id, estUses, deep: false });
-    record({ name: "verdict_completed", outcome: decision, kind: "questions" });
+    record({
+      name: "verdict_completed",
+      outcome: decision,
+      kind: "questions",
+      label: routeLabel ?? "standard",
+    });
     setStep("result");
   }
 
@@ -428,6 +447,10 @@ function PausaApp() {
       const res = await fetchDeepQuestions({
         data: { item: item.trim(), decision: r.decision, signals, count: remaining as 1 | 2 | 3 },
       });
+      if (isSafetyStop(res)) {
+        showSafety(res.safety);
+        return;
+      }
       if (isRateLimited(res)) {
         setLimitMessage(res.message);
         setStep("result");
@@ -460,6 +483,10 @@ function PausaApp() {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals, deep: true },
       });
+      if (isSafetyStop(r)) {
+        showSafety(r.safety);
+        return;
+      }
       if (isRateLimited(r)) {
         setLimitMessage(r.message);
         setStep("deep-paused");
@@ -472,7 +499,12 @@ function PausaApp() {
     setLimitMessage(null);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
     setResult({ ...result, decision, explanation, deep: true });
-    record({ name: "verdict_completed", outcome: decision, kind: "deep" });
+    record({
+      name: "verdict_completed",
+      outcome: decision,
+      kind: "deep",
+      label: routeLabel ?? "standard",
+    });
     setStep("result");
   }
 
@@ -490,6 +522,10 @@ function PausaApp() {
     setStep("entry");
     setItem("");
     setPrice("");
+    setSourcePrompt("");
+    setRouteLabel(null);
+    setClarifyQuestion("");
+    setClarifyAnswer("");
     setValidationError(null);
     setLimitMessage(null);
     setAnswers([]);
@@ -545,16 +581,47 @@ function PausaApp() {
       {step === "entry" && (
         <EntryScreen
           item={item}
-          price={price}
           setItem={(v) => {
             setItem(v);
             if (validationError) setValidationError(null);
             if (limitMessage) setLimitMessage(null);
           }}
-          setPrice={setPrice}
-          onStart={startFlow}
+          onStart={() => {
+            const hint = price ? Number(price) : undefined;
+            void startRoute(item, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
+          }}
           error={limitMessage ?? validationError}
           submitting={validating}
+        />
+      )}
+
+      {step === "clarify" && (
+        <ClarifyScreen
+          question={clarifyQuestion}
+          answer={clarifyAnswer}
+          setAnswer={setClarifyAnswer}
+          error={limitMessage}
+          submitting={validating}
+          onSubmit={() => {
+            const hint = price ? Number(price) : undefined;
+            void startRoute(
+              sourcePrompt || item,
+              hint != null && Number.isFinite(hint) ? hint : undefined,
+              2,
+              clarifyAnswer,
+            );
+          }}
+        />
+      )}
+
+      {step === "blocked" && <BlockedScreen onReset={reset} />}
+      {step === "support" && <SupportScreen onReset={reset} />}
+      {step === "out-of-scope" && <OutOfScopeScreen onReset={reset} />}
+      {step === "coming-soon" && (
+        <ComingSoonScreen
+          mode={routeLabel === "compare" ? "compare" : "plan"}
+          onReset={reset}
+          onPick={pickMode}
         />
       )}
 
@@ -562,8 +629,8 @@ function PausaApp() {
         <EssentialCheckScreen
           item={item.trim()}
           onYes={showEssential}
-          onUpgrade={() => runDiscretionaryQuestionnaire()}
-          onUnsure={() => runDiscretionaryQuestionnaire()}
+          onUpgrade={() => void runQuestionnaire(item, "standard")}
+          onUnsure={() => void runQuestionnaire(item, "standard")}
           onBack={() => setStep("entry")}
         />
       )}
@@ -573,7 +640,7 @@ function PausaApp() {
           item={item.trim()}
           price={price ? parseFloat(price) : undefined}
           onMarkNeeded={saveEssentialBuy}
-          onPausa={() => runDiscretionaryQuestionnaire()}
+          onPausa={() => void runQuestionnaire(item, "standard")}
           onReset={reset}
         />
       )}
@@ -587,6 +654,11 @@ function PausaApp() {
           prompt={questions[qIndex]}
           onAnswer={answer}
           onBack={goBack}
+          price={qIndex === 0 ? price : undefined}
+          onPrice={qIndex === 0 ? setPrice : undefined}
+          modeSwitch={
+            qIndex === 0 ? <ModeSwitch current={routeLabel} onPick={pickMode} /> : undefined
+          }
         />
       )}
 
@@ -710,21 +782,217 @@ function ModeToggle({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void 
   );
 }
 
+/* ---------------- Front door screens ---------------- */
+
+function ClarifyScreen({
+  question,
+  answer,
+  setAnswer,
+  error,
+  submitting,
+  onSubmit,
+}: {
+  question: string;
+  answer: string;
+  setAnswer: (value: string) => void;
+  error: string | null;
+  submitting: boolean;
+  onSubmit: () => void;
+}) {
+  return (
+    <main className="flex-1 flex flex-col fade-up">
+      <p className="text-[11px] tracking-label text-muted-foreground mb-4">One question</p>
+      <h1 className="text-3xl leading-snug font-semibold mb-8">{question}</h1>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (answer.trim()) onSubmit();
+        }}
+        className="mt-auto space-y-4"
+      >
+        <input
+          autoFocus
+          value={answer}
+          maxLength={400}
+          onChange={(e) => setAnswer(e.target.value)}
+          placeholder="A little more detail"
+          className="w-full rounded-[16px] bg-white border border-border px-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
+        />
+        {error ? (
+          <p className="text-sm font-light leading-snug" style={{ color: "#b45a4a" }}>
+            {error}
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          disabled={!answer.trim() || submitting}
+          className="w-full rounded-full bg-primary text-primary-foreground py-4 text-base font-medium disabled:opacity-40"
+        >
+          {submitting ? "Checking…" : "Continue"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function BlockedScreen({ onReset }: { onReset: () => void }) {
+  return (
+    <main className="flex-1 flex flex-col justify-center fade-up">
+      <h1 className="text-3xl leading-snug font-semibold mb-4">Pausa can't help with this</h1>
+      <p className="text-base font-light leading-relaxed mb-10">
+        Pausa won't help you decide anything meant to hurt someone, threaten them, or put people in
+        danger. That includes which weapon to buy.
+      </p>
+      <button
+        type="button"
+        onClick={onReset}
+        className="w-full rounded-full bg-primary text-primary-foreground py-4 text-base font-medium"
+      >
+        Start over
+      </button>
+    </main>
+  );
+}
+
+function SupportScreen({ onReset }: { onReset: () => void }) {
+  return (
+    <main className="flex-1 flex flex-col justify-center fade-up">
+      <h1 className="text-3xl leading-snug font-semibold mb-4">You deserve support right now</h1>
+      <p className="text-base font-light leading-relaxed mb-4">
+        If you're hurting or thinking about suicide, you don't have to handle it alone. In the US,
+        call or text 988 to reach the Suicide & Crisis Lifeline.
+      </p>
+      <a
+        href="https://988lifeline.org"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-base underline underline-offset-4 mb-10"
+      >
+        988lifeline.org
+      </a>
+      <button
+        type="button"
+        onClick={onReset}
+        className="w-full rounded-full bg-transparent border border-border py-4 text-base font-light"
+      >
+        Start over
+      </button>
+    </main>
+  );
+}
+
+function OutOfScopeScreen({ onReset }: { onReset: () => void }) {
+  return (
+    <main className="flex-1 flex flex-col justify-center fade-up">
+      <h1 className="text-3xl leading-snug font-semibold mb-4">That's outside Pausa for now</h1>
+      <p className="text-base font-light leading-relaxed mb-10">
+        Pausa helps with purchases and spending decisions for now. That means things you pay for,
+        like an item, a trip, a subscription, or a gift.
+      </p>
+      <button
+        type="button"
+        onClick={onReset}
+        className="w-full rounded-full bg-primary text-primary-foreground py-4 text-base font-medium"
+      >
+        Start over
+      </button>
+    </main>
+  );
+}
+
+function ComingSoonScreen({
+  mode,
+  onReset,
+  onPick,
+}: {
+  mode: "plan" | "compare";
+  onReset: () => void;
+  onPick: (mode: "quick" | "standard" | "plan" | "compare") => void;
+}) {
+  const copy =
+    mode === "compare"
+      ? "Compare is coming soon. It will help you choose between options you name, like two pairs of headphones."
+      : "Plan is coming soon. It will help you think through a bigger spend ahead of time, like a trip, a renovation, or a wedding.";
+  return (
+    <main className="flex-1 flex flex-col fade-up">
+      <p className="text-[11px] tracking-label text-muted-foreground mb-4">
+        {mode === "compare" ? "Compare" : "Plan"}
+      </p>
+      <h1 className="text-3xl leading-snug font-semibold mb-4">Coming soon</h1>
+      <p className="text-base font-light leading-relaxed mb-8">{copy}</p>
+      <ModeSwitch current={mode} onPick={onPick} />
+      <button
+        type="button"
+        onClick={onReset}
+        className="mt-auto w-full rounded-full bg-primary text-primary-foreground py-4 text-base font-medium"
+      >
+        Start over
+      </button>
+    </main>
+  );
+}
+
+function ModeSwitch({
+  current,
+  onPick,
+}: {
+  current: RouteLabel | null;
+  onPick: (mode: "quick" | "standard" | "plan" | "compare") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const options = [
+    ["quick", "Quick"],
+    ["standard", "Standard"],
+    ["plan", "Plan"],
+    ["compare", "Compare"],
+  ] as const;
+  return (
+    <div className="mb-4">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="text-xs font-light underline underline-offset-4"
+        style={{ color: "#8a8378" }}
+      >
+        Not the right mode?
+      </button>
+      {open ? (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {options.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onPick(id);
+              }}
+              className={cn(
+                "rounded-full border border-border px-3 py-2 text-sm font-medium",
+                current === id
+                  ? "bg-primary text-white border-primary"
+                  : "bg-white text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------------- Entry ---------------- */
 
 function EntryScreen({
   item,
-  price,
   setItem,
-  setPrice,
   onStart,
   error,
   submitting,
 }: {
   item: string;
-  price: string;
   setItem: (s: string) => void;
-  setPrice: (s: string) => void;
   onStart: () => void;
   error: string | null;
   submitting: boolean;
@@ -732,7 +1000,9 @@ function EntryScreen({
   return (
     <main className="flex-1 flex flex-col justify-center fade-up">
       <p className="text-[11px] tracking-label text-foreground mb-4">Take a PAUSA</p>
-      <h1 className="text-4xl leading-tight mb-10 font-semibold">What are you about to buy?</h1>
+      <h1 className="text-4xl leading-tight mb-10 font-semibold">
+        What do you need help deciding?
+      </h1>
 
       <form
         onSubmit={(e) => {
@@ -745,9 +1015,9 @@ function EntryScreen({
           <input
             autoFocus
             value={item}
-            maxLength={200}
+            maxLength={400}
             onChange={(e) => setItem(e.target.value)}
-            placeholder="e.g. wireless headphones"
+            placeholder="$400 headphones, a $4,000 Japan trip, AirPods vs Sony XM5"
             aria-invalid={!!error}
             className={cn(
               "w-full rounded-[16px] bg-white border px-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:ring-4 transition",
@@ -762,20 +1032,8 @@ function EntryScreen({
             </p>
           )}
         </div>
-        <div className="relative">
-          <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">$</span>
-          <input
-            inputMode="decimal"
-            value={price}
-            maxLength={12}
-            onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
-            placeholder="Price (optional)"
-            className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
-          />
-        </div>
-
         <p className="text-xs font-light pt-1 px-1 text-foreground">
-          A few quick taps. Under 10 seconds.
+          Purchases and spending. A few quick taps.
         </p>
 
         <button
@@ -834,6 +1092,9 @@ function QuestionScreen({
   onAnswer,
   onBack,
   deep = false,
+  price,
+  onPrice,
+  modeSwitch,
 }: {
   index: number;
   total: number;
@@ -841,6 +1102,9 @@ function QuestionScreen({
   onAnswer: (c: Choice) => void;
   onBack: () => void;
   deep?: boolean;
+  price?: string;
+  onPrice?: (value: string) => void;
+  modeSwitch?: React.ReactNode;
 }) {
   return (
     <main className="flex-1 flex flex-col fade-up" key={`${deep ? "d" : "q"}-${index}`}>
@@ -872,7 +1136,22 @@ function QuestionScreen({
           {deep ? "Deep" : "Question"} {index + 1} of {total}
         </p>
 
-        <h2 className="text-3xl leading-snug mb-14 font-regular text-foreground">{prompt}</h2>
+        <h2 className="text-3xl leading-snug mb-8 font-regular text-foreground">{prompt}</h2>
+        {onPrice ? (
+          <div className="relative mb-4">
+            <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">$</span>
+            <input
+              inputMode="decimal"
+              value={price ?? ""}
+              maxLength={12}
+              onChange={(e) => onPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+              placeholder="Price (optional)"
+              aria-label="Price"
+              className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
+            />
+          </div>
+        ) : null}
+        {modeSwitch}
 
         <div className="space-y-3 mt-auto">
           {ANSWER_OPTIONS.map((opt, i) => (
