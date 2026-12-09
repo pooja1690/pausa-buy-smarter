@@ -1,0 +1,120 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
+
+// No public email is listed on the site or in this repo.
+// Swap this for a mailto: link when one should be published.
+const CONTACT_HREF = "https://github.com/pooja1690/pausa-buy-smarter/issues";
+const CONTACT_LABEL = "the public PAUSA project";
+
+export const Route = createFileRoute("/privacy")({
+  head: () => ({
+    meta: [
+      { title: "Privacy — PAUSA" },
+      {
+        name: "description",
+        content: "What PAUSA does with what you type, and what it does not do.",
+      },
+    ],
+  }),
+  component: PrivacyPage,
+});
+
+function PrivacyPage() {
+  return (
+    <div className="pausa-screen">
+      <header className="flex items-center gap-3 pb-8">
+        <Link
+          to="/"
+          className="h-9 w-9 rounded-full bg-white border border-border flex items-center justify-center text-muted-foreground hover:text-foreground"
+          aria-label="Back"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Link>
+        <h1 className="text-2xl font-semibold">Privacy</h1>
+      </header>
+
+      <main className="flex-1 fade-up space-y-8 pb-10">
+        <p className="text-sm font-light leading-relaxed text-foreground/90">
+          A plain account of what happens when you use PAUSA.
+        </p>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">What you type</h2>
+          <p className="text-sm font-light leading-relaxed">
+            The item, the price if you add one, and your answers are sent to this site&rsquo;s
+            server. The server sends them to Anthropic, an AI company, to write the questions and a
+            short explanation.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            Buy, Wait, or Skip is calculated in your browser from your answers. The explanation is
+            written to match that result.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            Some everyday items, such as toothpaste or dish soap, are recognized on your device and
+            are not sent to the AI.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Your history</h2>
+          <p className="text-sm font-light leading-relaxed">
+            Decisions you keep are stored in this browser only. There is no account and no login.
+            PAUSA does not keep a copy of your history on a server. Clearing this site&rsquo;s data
+            in your browser removes that history.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">What we count</h2>
+          <p className="text-sm font-light leading-relaxed">
+            We count three things: a check started, a verdict was shown, and a result was shared.
+            Sharing is not in the app yet. The count is ready for when it is.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            The verdict count includes only Buy, Wait, or Skip, and whether it came from a quick
+            check, a deeper check, or an everyday essential. It does not include the words you
+            typed, the price, or your answers.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            Those counts are written to the server log. If a privacy-friendly counter called Umami
+            is connected, the same counts are sent there too. We do not sell data, and we do not use
+            advertising cookies.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Slowing down misuse</h2>
+          <p className="text-sm font-light leading-relaxed">
+            The AI features are limited for a short time by network address, so they cannot be
+            hammered. That limit is not an account, and we do not sell it.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Chrome extension</h2>
+          <p className="text-sm font-light leading-relaxed">
+            The optional extension reads the product name and price on the current tab when you
+            click its icon, then can open PAUSA with those filled in. Sites you mute stay in the
+            extension on your device.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Contact</h2>
+          <p className="text-sm font-light leading-relaxed">
+            Questions about privacy? Write via{" "}
+            <a
+              href={CONTACT_HREF}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+            >
+              {CONTACT_LABEL}
+            </a>
+            . This site does not publish a separate email address.
+          </p>
+        </section>
+      </main>
+    </div>
+  );
+}

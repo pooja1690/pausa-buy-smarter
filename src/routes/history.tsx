@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Inbox } from "lucide-react";
+import { PrivacyLink } from "@/components/privacy-link";
 import { cn } from "@/lib/utils";
 import { loadHistory, updateRecord, type DecisionRecord } from "@/lib/pausa";
 
@@ -128,6 +129,10 @@ function HistoryPage() {
           ))}
         </ul>
       )}
+
+      <footer className="pt-8 pb-2 text-center">
+        <PrivacyLink subtle />
+      </footer>
     </div>
   );
 }

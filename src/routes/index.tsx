@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, History, Loader2, Pause, Sparkles, Telescope } from "lucide-react";
+import { PrivacyLink } from "@/components/privacy-link";
 import { cn } from "@/lib/utils";
 import {
   ANSWER_OPTIONS,
@@ -13,7 +14,15 @@ import {
   type Choice,
   type Decision,
 } from "@/lib/pausa";
-import { generateQuestions, generateDeepQuestions, generateExplanation, classifyPurchase } from "@/lib/ai.functions";
+import {
+  generateQuestions,
+  generateDeepQuestions,
+  generateExplanation,
+  classifyPurchase,
+} from "@/lib/ai.functions";
+import { trackAnalytics } from "@/lib/analytics.functions";
+import type { AnalyticsEvent } from "@/lib/analytics-events";
+import { isRateLimited } from "@/lib/rate-limit";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -41,10 +50,12 @@ type Step =
   | "preparing"
   | "questions"
   | "loading"
+  | "quick-paused"
   | "result"
   | "deep-preparing"
   | "deep-questions"
   | "deep-loading"
+  | "deep-paused"
   | "invest";
 
 type Mode = "quick" | "deep";
@@ -67,6 +78,7 @@ const FALLBACK_DEEP = [
 function PausaApp() {
   const [step, setStep] = useState<Step>("entry");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [limitMessage, setLimitMessage] = useState<string | null>(null);
   const [validating, setValidating] = useState(false);
   const [embed, setEmbed] = useState(false);
 
@@ -90,6 +102,11 @@ function PausaApp() {
   const fetchDeepQuestions = useServerFn(generateDeepQuestions);
   const fetchExplanation = useServerFn(generateExplanation);
   const fetchClassify = useServerFn(classifyPurchase);
+  const track = useServerFn(trackAnalytics);
+
+  function record(event: AnalyticsEvent) {
+    void track({ data: event }).catch(() => {});
+  }
 
   const navigate = useNavigate();
 
@@ -131,7 +148,6 @@ function PausaApp() {
         autostartRef.current?.(nextItem, nextPrice);
       }, 0);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Ref so autostart can call the latest startFlow without dep loops
@@ -142,11 +158,7 @@ function PausaApp() {
   const VAGUE_MSG = "What are you thinking of buying, and about how much does it cost?";
 
   type ClassLabel =
-    | "invalid"
-    | "needs_more_detail"
-    | "routine_essential"
-    | "ambiguous_essential"
-    | "discretionary";
+    "invalid" | "needs_more_detail" | "routine_essential" | "ambiguous_essential" | "discretionary";
 
   function localClassify(input: string, priceNum?: number): ClassLabel | "uncertain" {
     const t = input.trim();
@@ -170,18 +182,45 @@ function PausaApp() {
     });
     if (allGibberish && words.length <= 2) return "invalid";
     const vagueBlock = new Set([
-      "life", "sad", "whatever", "happy", "love", "money", "help", "idk", "ok", "okay",
+      "life",
+      "sad",
+      "whatever",
+      "happy",
+      "love",
+      "money",
+      "help",
+      "idk",
+      "ok",
+      "okay",
     ]);
     if (words.length === 1 && vagueBlock.has(stripped)) return "invalid";
 
     const vagueNeedsDetail = new Set([
-      "stuff", "things", "something", "anything", "nothing",
-      "gift", "gifts", "amazon", "shopping", "cart",
+      "stuff",
+      "things",
+      "something",
+      "anything",
+      "nothing",
+      "gift",
+      "gifts",
+      "amazon",
+      "shopping",
+      "cart",
     ]);
     if (words.length === 1 && vagueNeedsDetail.has(stripped)) return "needs_more_detail";
 
     // premium / luxury modifiers → discretionary
-    const luxuryHints = ["luxury", "premium", "designer", "imported", "gift set", "dyson", "fancy", "artisan", "limited edition"];
+    const luxuryHints = [
+      "luxury",
+      "premium",
+      "designer",
+      "imported",
+      "gift set",
+      "dyson",
+      "fancy",
+      "artisan",
+      "limited edition",
+    ];
     const hasLuxury = luxuryHints.some((h) => lower.includes(h));
     if (hasLuxury) return "discretionary";
 
@@ -222,10 +261,17 @@ function PausaApp() {
     void startFlow(itemArg, priceArg);
   };
 
+  function showEssential() {
+    record({ name: "verdict_started" });
+    record({ name: "verdict_completed", outcome: "BUY", kind: "essential" });
+    setStep("essential-result");
+  }
+
   async function startFlow(itemOverride?: string, priceOverride?: string) {
     const trimmed = (itemOverride ?? item).trim();
     const priceStr = priceOverride ?? price;
     setValidationError(null);
+    setLimitMessage(null);
     if (!trimmed) {
       setValidationError(INVALID_MSG);
       return;
@@ -247,11 +293,16 @@ function PausaApp() {
       setValidating(true);
       try {
         const r = await fetchClassify({ data: { item: trimmed, price: priceNum } });
+        if (isRateLimited(r)) {
+          setLimitMessage(r.message);
+          return;
+        }
         label = r.label;
       } catch {
         label = "discretionary";
+      } finally {
+        setValidating(false);
       }
-      setValidating(false);
     }
     if (label === "invalid") {
       setValidationError(INVALID_MSG);
@@ -262,7 +313,7 @@ function PausaApp() {
       return;
     }
     if (label === "routine_essential") {
-      setStep("essential-result");
+      showEssential();
       return;
     }
     if (label === "ambiguous_essential") {
@@ -271,7 +322,6 @@ function PausaApp() {
     }
     await runDiscretionaryQuestionnaire(trimmed);
   }
-
 
   async function runDiscretionaryQuestionnaire(itemOverride?: string) {
     const trimmed = (itemOverride ?? item).trim();
@@ -285,10 +335,16 @@ function PausaApp() {
     let qs: string[] = FALLBACK_QUESTIONS;
     try {
       const r = await fetchQuestions({ data: { item: trimmed, count: QUICK_COUNT } });
+      if (isRateLimited(r)) {
+        setLimitMessage(r.message);
+        setStep("entry");
+        return;
+      }
       if (r.questions?.length === QUICK_COUNT) qs = r.questions;
     } catch {
       /* keep fallback */
     }
+    record({ name: "verdict_started" });
     setQuestions(qs);
     setStep("questions");
   }
@@ -312,8 +368,6 @@ function PausaApp() {
     navigate({ to: "/history" });
   }
 
-
-
   async function finalizeQuick(allAnswers: Choice[]) {
     setStep("loading");
     const { decision } = scoreAnswers(allAnswers);
@@ -324,10 +378,16 @@ function PausaApp() {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals },
       });
+      if (isRateLimited(r)) {
+        setLimitMessage(r.message);
+        setStep("quick-paused");
+        return;
+      }
       if (r.explanation) explanation = r.explanation;
     } catch {
       /* keep fallback */
     }
+    setLimitMessage(null);
     const id = crypto.randomUUID();
     const estUses = estimateUses(allAnswers[0]);
     addRecord({
@@ -342,6 +402,7 @@ function PausaApp() {
       questions,
     });
     setResult({ decision, explanation, id, estUses, deep: false });
+    record({ name: "verdict_completed", outcome: decision, kind: "questions" });
     setStep("result");
   }
 
@@ -367,10 +428,16 @@ function PausaApp() {
       const res = await fetchDeepQuestions({
         data: { item: item.trim(), decision: r.decision, signals, count: remaining as 1 | 2 | 3 },
       });
+      if (isRateLimited(res)) {
+        setLimitMessage(res.message);
+        setStep("result");
+        return;
+      }
       if (res.questions?.length === remaining) dq = res.questions;
     } catch {
       /* keep fallback */
     }
+    setLimitMessage(null);
     setDeepQuestions(dq);
     setStep("deep-questions");
   }
@@ -380,16 +447,10 @@ function PausaApp() {
     await startDeepWith(result);
   }
 
-  async function answerDeep(choice: Choice) {
-    const next = [...deepAnswers, choice];
-    setDeepAnswers(next);
-    if (next.length < deepQuestions.length) {
-      setDeepIndex(deepIndex + 1);
-      return;
-    }
+  async function finishDeep(nextDeep: Choice[]) {
     if (!result) return;
     setStep("deep-loading");
-    const allAnswers = [...answers, ...next];
+    const allAnswers = [...answers, ...nextDeep];
     const allQuestions = [...questions, ...deepQuestions];
     const { decision } = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
@@ -399,19 +460,38 @@ function PausaApp() {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals, deep: true },
       });
+      if (isRateLimited(r)) {
+        setLimitMessage(r.message);
+        setStep("deep-paused");
+        return;
+      }
       if (r.explanation) explanation = r.explanation;
     } catch {
       /* keep fallback */
     }
+    setLimitMessage(null);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
     setResult({ ...result, decision, explanation, deep: true });
+    record({ name: "verdict_completed", outcome: decision, kind: "deep" });
     setStep("result");
+  }
+
+  async function answerDeep(choice: Choice) {
+    const next = [...deepAnswers, choice];
+    setDeepAnswers(next);
+    if (next.length < deepQuestions.length) {
+      setDeepIndex(deepIndex + 1);
+      return;
+    }
+    await finishDeep(next);
   }
 
   function reset() {
     setStep("entry");
     setItem("");
     setPrice("");
+    setValidationError(null);
+    setLimitMessage(null);
     setAnswers([]);
     setQuestions([]);
     setQIndex(0);
@@ -449,13 +529,16 @@ function PausaApp() {
             </div>
             <span className="font-display text-lg font-semibold">PAUSA</span>
           </Link>
-          <Link
-            to="/history"
-            className="flex items-center gap-1.5 text-sm font-light text-foreground hover:opacity-70 transition-colors"
-          >
-            <History className="h-4 w-4" />
-            History
-          </Link>
+          <div className="flex items-center gap-4">
+            <PrivacyLink />
+            <Link
+              to="/history"
+              className="flex items-center gap-1.5 text-sm font-light text-foreground hover:opacity-70 transition-colors"
+            >
+              <History className="h-4 w-4" />
+              History
+            </Link>
+          </div>
         </header>
       )}
 
@@ -466,19 +549,19 @@ function PausaApp() {
           setItem={(v) => {
             setItem(v);
             if (validationError) setValidationError(null);
+            if (limitMessage) setLimitMessage(null);
           }}
           setPrice={setPrice}
           onStart={startFlow}
-          error={validationError}
+          error={limitMessage ?? validationError}
           submitting={validating}
         />
-
       )}
 
       {step === "essential-check" && (
         <EssentialCheckScreen
           item={item.trim()}
-          onYes={() => setStep("essential-result")}
+          onYes={showEssential}
           onUpgrade={() => runDiscretionaryQuestionnaire()}
           onUnsure={() => runDiscretionaryQuestionnaire()}
           onBack={() => setStep("entry")}
@@ -509,6 +592,10 @@ function PausaApp() {
 
       {step === "loading" && <LoadingScreen />}
 
+      {step === "quick-paused" && limitMessage && (
+        <PausedScreen message={limitMessage} onRetry={() => finalizeQuick(answers)} />
+      )}
+
       {step === "deep-preparing" && <PreparingScreen item={item.trim()} deep />}
 
       {step === "deep-questions" && deepQuestions.length > 0 && (
@@ -524,6 +611,10 @@ function PausaApp() {
 
       {step === "deep-loading" && <LoadingScreen deep />}
 
+      {step === "deep-paused" && limitMessage && (
+        <PausedScreen message={limitMessage} onRetry={() => finishDeep(deepAnswers)} />
+      )}
+
       {step === "result" && result && (
         <ResultScreen
           item={item}
@@ -535,6 +626,8 @@ function PausaApp() {
           onReset={reset}
           onHistory={() => navigate({ to: "/history" })}
           onInvest={() => setStep("invest")}
+          onDeeper={result.deep ? undefined : () => void startDeep()}
+          notice={limitMessage}
         />
       )}
 
@@ -568,7 +661,7 @@ function ExtensionLink() {
       .catch(() => alert("Sorry — couldn't download. Try again."));
   }
   return (
-    <footer className="pt-10 pb-2 text-center">
+    <footer className="pt-10 pb-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
       <button
         onClick={download}
         type="button"
@@ -577,13 +670,15 @@ function ExtensionLink() {
       >
         Get the Chrome extension
       </button>
+      <PrivacyLink subtle />
     </footer>
   );
 }
 
 function fallbackExplanation(d: Decision): string {
   if (d === "BUY") return "This sounds genuinely useful and aligned with your life right now.";
-  if (d === "WAIT") return "There's a little hesitation here. Try waiting 24 hours and see how it feels.";
+  if (d === "WAIT")
+    return "There's a little hesitation here. Try waiting 24 hours and see how it feels.";
   return "You already have what you need. This one can pass gently.";
 }
 
@@ -636,9 +731,7 @@ function EntryScreen({
 }) {
   return (
     <main className="flex-1 flex flex-col justify-center fade-up">
-      <p className="text-[11px] tracking-label text-foreground mb-4">
-        Take a PAUSA
-      </p>
+      <p className="text-[11px] tracking-label text-foreground mb-4">Take a PAUSA</p>
       <h1 className="text-4xl leading-tight mb-10 font-semibold">What are you about to buy?</h1>
 
       <form
@@ -652,6 +745,7 @@ function EntryScreen({
           <input
             autoFocus
             value={item}
+            maxLength={200}
             onChange={(e) => setItem(e.target.value)}
             placeholder="e.g. wireless headphones"
             aria-invalid={!!error}
@@ -669,12 +763,11 @@ function EntryScreen({
           )}
         </div>
         <div className="relative">
-          <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">
-            $
-          </span>
+          <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">$</span>
           <input
             inputMode="decimal"
             value={price}
+            maxLength={12}
             onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
             placeholder="Price (optional)"
             className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
@@ -684,7 +777,6 @@ function EntryScreen({
         <p className="text-xs font-light pt-1 px-1 text-foreground">
           A few quick taps. Under 10 seconds.
         </p>
-
 
         <button
           type="submit"
@@ -705,7 +797,6 @@ function EntryScreen({
   );
 }
 
-
 /* ---------------- Preparing ---------------- */
 
 function PreparingScreen({ item, deep = false }: { item: string; deep?: boolean }) {
@@ -717,7 +808,11 @@ function PreparingScreen({ item, deep = false }: { item: string; deep?: boolean 
         <span className="absolute inset-5 rounded-full bg-primary" />
       </div>
       <p className="text-foreground/80 flex items-center gap-2 font-light">
-        {deep ? <Telescope className="h-4 w-4 text-primary" /> : <Sparkles className="h-4 w-4 text-primary" />}
+        {deep ? (
+          <Telescope className="h-4 w-4 text-primary" />
+        ) : (
+          <Sparkles className="h-4 w-4 text-primary" />
+        )}
         {deep ? `Going deeper on ${item}…` : `Tailoring questions for ${item}…`}
       </p>
     </main>
@@ -800,6 +895,24 @@ function QuestionScreen({
 
 /* ---------------- Loading ---------------- */
 
+function PausedScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <main className="flex-1 flex flex-col justify-center fade-up">
+      <p className="text-base font-light leading-relaxed mb-3" style={{ color: "#b45a4a" }}>
+        {message}
+      </p>
+      <p className="text-sm font-light text-foreground/80 mb-8">Your answers are still here.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="w-full rounded-full bg-primary text-primary-foreground py-4 text-base font-medium hover:bg-primary/90 active:scale-[0.99] transition"
+      >
+        Try again
+      </button>
+    </main>
+  );
+}
+
 function LoadingScreen({ deep = false }: { deep?: boolean }) {
   return (
     <main className="flex-1 flex flex-col items-center justify-center text-center fade-up">
@@ -853,6 +966,8 @@ function ResultScreen({
   onReset,
   onHistory,
   onInvest,
+  onDeeper,
+  notice,
 }: {
   item: string;
   price?: number;
@@ -863,6 +978,8 @@ function ResultScreen({
   onReset: () => void;
   onHistory: () => void;
   onInvest: () => void;
+  onDeeper?: () => void;
+  notice?: string | null;
 }) {
   const meta = decisionMeta[decision];
   const cpu = price && estUses ? price / estUses : null;
@@ -911,6 +1028,12 @@ function ResultScreen({
         )}
       </div>
 
+      {notice ? (
+        <p className="mb-4 text-sm font-light leading-snug" style={{ color: "#b45a4a" }}>
+          {notice}
+        </p>
+      ) : null}
+
       <div className="mt-auto space-y-3">
         <button
           onClick={onHistory}
@@ -921,6 +1044,16 @@ function ResultScreen({
         >
           {meta.cta}
         </button>
+        {onDeeper && (
+          <button
+            type="button"
+            onClick={onDeeper}
+            className="w-full rounded-full bg-white border-2 py-4 text-base font-medium active:scale-[0.99] transition"
+            style={{ borderColor: "#55614b", color: "#55614b" }}
+          >
+            Go deeper
+          </button>
+        )}
         {price && decision !== "BUY" && (
           <button
             onClick={onInvest}
@@ -984,12 +1117,13 @@ function InvestScreen({
         Your {item} could become {formatMoney(y20)}
       </h1>
 
-      <div className="rounded-[16px] p-7 text-white space-y-7" style={{ backgroundColor: "#55614b" }}>
+      <div
+        className="rounded-[16px] p-7 text-white space-y-7"
+        style={{ backgroundColor: "#55614b" }}
+      >
         <div>
           <p className="text-lg font-semibold">📈 S&P 500 Index Fund</p>
-          <p className="text-sm font-light opacity-80 mt-1">
-            Historical avg. 10% annual return
-          </p>
+          <p className="text-sm font-light opacity-80 mt-1">Historical avg. 10% annual return</p>
         </div>
 
         <div>
@@ -1017,7 +1151,8 @@ function InvestScreen({
           Start investing
         </a>
         <p className="text-xs font-light text-center" style={{ color: "#d8cfc4" }}>
-          Projections are estimates only. Past performance does not guarantee future results. This is not financial advice.
+          Projections are estimates only. Past performance does not guarantee future results. This
+          is not financial advice.
         </p>
       </div>
     </main>
@@ -1105,10 +1240,13 @@ function EssentialResultScreen({
       <div className="rounded-[24px] p-8 mb-6 bg-buy text-white">
         <div className="flex items-baseline justify-between mb-5">
           <span className="font-display text-6xl font-semibold tracking-tight">BUY</span>
-          {price ? <span className="text-sm font-light opacity-80">${price.toFixed(2)}</span> : null}
+          {price ? (
+            <span className="text-sm font-light opacity-80">${price.toFixed(2)}</span>
+          ) : null}
         </div>
         <p className="text-base leading-relaxed font-regular whitespace-pre-line opacity-95">
-          This looks like a routine essential. If you&rsquo;re out or running low, it&rsquo;s reasonable to buy. Keep it practical and avoid upgrading just because it&rsquo;s on sale.
+          This looks like a routine essential. If you&rsquo;re out or running low, it&rsquo;s
+          reasonable to buy. Keep it practical and avoid upgrading just because it&rsquo;s on sale.
         </p>
       </div>
 
