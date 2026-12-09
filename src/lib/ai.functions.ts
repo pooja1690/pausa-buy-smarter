@@ -2,8 +2,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
 
-const MODEL = "claude-sonnet-4-5";
+const DEFAULT_MODEL = "claude-sonnet-5-5";
+const ANTHROPIC_VERSION = "2026-10-21";
 const MAX_PROMPT_CHARS = 12_000;
+
+function anthropicModel(): string {
+  const configured = process.env.ANTHROPIC_MODEL?.trim();
+  return configured || DEFAULT_MODEL;
+}
 
 const itemField = z.string().trim().min(1).max(200);
 
@@ -12,7 +18,17 @@ function logAiFailure(stage: string, reason: string, extra?: Record<string, stri
 }
 
 function anthropicFailureReason(status: number, body: string): string {
+  let errorType = "";
+  try {
+    const parsed = JSON.parse(body) as { error?: { type?: string } };
+    errorType = parsed.error?.type ?? "";
+  } catch {
+    /* body was not JSON */
+  }
   const lower = body.toLowerCase();
+  if (status === 404 || errorType === "not_found_error" || lower.includes("not_found_error")) {
+    return "model_not_found";
+  }
   if (status === 401 || status === 403) return "anthropic_auth";
   if (lower.includes("credit") || lower.includes("billing") || lower.includes("insufficient")) {
     return "anthropic_credits";
@@ -48,14 +64,18 @@ async function callClaude(
     method: "POST",
     headers: {
       "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
+      "anthropic-version": ANTHROPIC_VERSION,
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: MODEL,
+      model: anthropicModel(),
       max_tokens: maxTokens,
       system: systemPrompt,
       messages: [{ role: "user", content: userPrompt }],
+      // Sonnet 5.5 thinks before it answers unless told not to, and those
+      // tokens count toward max_tokens. These calls only need a short answer.
+      thinking: { type: "between_tools" },
+      output_config: { effort: "low" },
     }),
   });
 
@@ -64,8 +84,14 @@ async function callClaude(
     logAiFailure(stage, anthropicFailureReason(res.status, txt), { status: res.status });
     throw new Error(`Anthropic API error: ${res.status}`);
   }
-  const data = (await res.json()) as { content: Array<{ type: string; text: string }> };
-  return data.content?.find((c) => c.type === "text")?.text?.trim() ?? "";
+  const data = (await res.json()) as {
+    stop_reason?: string;
+    content?: Array<{ type: string; text?: string }>;
+  };
+  const text = data.content?.find((block) => block.type === "text")?.text?.trim() ?? "";
+  if (!text && data.stop_reason === "refusal") logAiFailure(stage, "refusal");
+  if (!text && data.stop_reason === "max_tokens") logAiFailure(stage, "max_tokens");
+  return text;
 }
 
 function extractJsonArray(text: string): unknown {
