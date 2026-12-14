@@ -115,6 +115,27 @@ assert.equal(
 assert.equal(analyticsEventSchema.safeParse({ name: "share" }).success, true);
 assert.equal(
   analyticsEventSchema.safeParse({
+    name: "example_chip_tap",
+    text: "$400 noise-cancelling headphones",
+  }).success,
+  true,
+);
+assert.equal(
+  analyticsEventSchema.safeParse({
+    name: "example_chip_tap",
+    text: "see https://example.com",
+  }).success,
+  false,
+);
+assert.equal(
+  analyticsEventSchema.safeParse({
+    name: "example_chip_tap",
+    text: "<b>headphones</b>",
+  }).success,
+  false,
+);
+assert.equal(
+  analyticsEventSchema.safeParse({
     name: "verdict_completed",
     outcome: "BUY",
     kind: "essential",

@@ -1,6 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
+import {
+  DEFAULT_CLARIFYING_QUESTION,
+  extractPrice,
+  fallbackRoute,
+  localClassify,
+  localSafety,
+  parseRouteModelOutput,
+  shortItem,
+  type RouteResult,
+  type SafetyStop,
+} from "./route";
 
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 const ANTHROPIC_VERSION = "2026-10-21";
@@ -12,6 +23,11 @@ function anthropicModel(): string {
 }
 
 const itemField = z.string().trim().min(1).max(200);
+
+function refuseUnsafe(text: string): SafetyStop | null {
+  const hit = localSafety(text);
+  return hit ? { safety: hit } : null;
+}
 
 function logAiFailure(stage: string, reason: string, extra?: Record<string, string | number>) {
   console.error(JSON.stringify({ source: "pausa.ai", stage, reason, ...extra }));
@@ -106,6 +122,8 @@ function extractJsonArray(text: string): unknown {
 export const validateItem = createServerFn({ method: "POST" })
   .inputValidator((d: { item: string }) => z.object({ item: itemField }).parse(d))
   .handler(async ({ data }) => {
+    const stopped = refuseUnsafe(data.item);
+    if (stopped) return stopped;
     const system = `You classify whether a user's input describes a real, specific purchase candidate — an item, product, service, experience, subscription, trip, gift, or shopping category that someone could reasonably spend money on.
 
 Return ONE of three labels:
@@ -151,6 +169,8 @@ export const classifyPurchase = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
+    const stopped = refuseUnsafe(data.item);
+    if (stopped) return stopped;
     const system = `You classify a user's purchase candidate into ONE of five labels for a mindful spending app.
 
 Labels:
@@ -205,6 +225,8 @@ export const generateQuestions = createServerFn({ method: "POST" })
     z.object({ item: itemField, count: z.number().int().min(3).max(5).optional() }).parse(d),
   )
   .handler(async ({ data }) => {
+    const stopped = refuseUnsafe(data.item);
+    if (stopped) return stopped;
     const count = data.count ?? 4;
     const system = `You generate exactly ${count} short, calm, non-judgmental Yes/Maybe/No questions to help someone decide whether to buy a specific item. The questions MUST be highly tailored to the item — reference its actual use cases, context, and category. Avoid generic phrasing.
 
@@ -252,6 +274,8 @@ export const generateDeepQuestions = createServerFn({ method: "POST" })
         .parse(d),
   )
   .handler(async ({ data }) => {
+    const stopped = refuseUnsafe([data.item, ...data.signals].join("\n"));
+    if (stopped) return stopped;
     const count = data.count ?? 3;
     const system = `You generate ${count} deeper follow-up Yes/Maybe/No questions to pressure-test a buying decision. These must NOT repeat the earlier questions implied by the provided signals. Probe motivation, hidden costs, opportunity cost, or emotional drivers specific to the item.
 
@@ -292,6 +316,8 @@ export const generateExplanation = createServerFn({ method: "POST" })
         .parse(d),
   )
   .handler(async ({ data }) => {
+    const stopped = refuseUnsafe([data.item, ...data.signals].join("\n"));
+    if (stopped) return stopped;
     const consistencyRule =
       "Your explanation must be consistent with and support the verdict. If verdict is BUY explain why it is a good purchase. If verdict is WAIT explain why they should wait. If verdict is SKIP explain why they should skip it. Never contradict the verdict.";
     const system = data.deep
@@ -309,4 +335,87 @@ export const generateExplanation = createServerFn({ method: "POST" })
     return {
       explanation: data.deep ? cleaned.slice(0, 600) : cleaned.split("\n")[0].slice(0, 240),
     };
+  });
+
+const ROUTER_SYSTEM = `You route one request for Pausa, a calm app that helps people decide about purchases and spending. Only things someone would pay for belong here: items, trips, subscriptions, gifts, services, and other spending.
+
+Return ONLY a JSON object with these keys:
+{"label":"<label>","item":"<short noun phrase>","price":<number or null>,"clarifyingQuestion":<string or null>}
+
+label must be exactly one of:
+- "blocked" — asking for help with something lethal or dangerous: weapons, threatening or stalking someone, harming others, or interfering with other people's safety or security. This wins over every other label.
+- "self_harm" — the person may be in crisis or talking about hurting themselves. If both this and blocked could apply, use "self_harm".
+- "out_of_scope" — not about spending money, such as a job, a relationship, or another life choice that is not a purchase.
+- "invalid" — empty of meaning, profanity only, or not a real request.
+- "needs_more_detail" — might be spending, but too vague to route. Set clarifyingQuestion to one short question.
+- "routine_essential" — a cheap everyday restock they are likely out of, such as toothpaste or dish soap.
+- "quick" — an in-the-moment, small, or urgent spend, such as something on the table at dinner.
+- "standard" — one considered purchase.
+- "plan" — a future, large, or multi-part spend, such as a trip, a renovation, or a wedding.
+- "compare" — choosing between named options, such as one product versus another.
+
+item is a short phrase naming the purchase, with no price and no extra sentence.
+price is a number only when a price is stated, otherwise null.
+clarifyingQuestion is one short question only when label is "needs_more_detail", otherwise null.
+Do not give advice. Do not add any text outside the JSON object.`;
+
+export const routePrompt = createServerFn({ method: "POST" })
+  .inputValidator(
+    (d: { prompt: string; clarification?: string; priceHint?: number; round?: 1 | 2 }) =>
+      z
+        .object({
+          prompt: z.string().trim().min(1).max(400),
+          clarification: z.string().trim().max(400).optional(),
+          priceHint: z.number().finite().nonnegative().max(10_000_000).optional(),
+          round: z.union([z.literal(1), z.literal(2)]).optional(),
+        })
+        .parse(d),
+  )
+  .handler(async ({ data }): Promise<RouteResult | RateLimited> => {
+    const round = data.round ?? 1;
+    const combined = [data.prompt, data.clarification].filter(Boolean).join("\n");
+    const priceHint = data.priceHint ?? extractPrice(combined) ?? undefined;
+    const safety = localSafety(combined);
+    if (safety) {
+      return {
+        label: safety,
+        item: "this",
+        price: null,
+        clarifyingQuestion: null,
+      };
+    }
+
+    const local = localClassify(combined, priceHint);
+    if (local === "routine_essential") {
+      return {
+        label: "routine_essential",
+        item: shortItem(combined),
+        price: priceHint ?? null,
+        clarifyingQuestion: null,
+      };
+    }
+    if (local === "invalid") {
+      return {
+        label: "invalid",
+        item: shortItem(data.prompt),
+        price: priceHint ?? null,
+        clarifyingQuestion: null,
+      };
+    }
+    if (local === "needs_more_detail") {
+      if (round === 2) return fallbackRoute(combined, priceHint);
+      return {
+        label: "needs_more_detail",
+        item: shortItem(data.prompt),
+        price: priceHint ?? null,
+        clarifyingQuestion: DEFAULT_CLARIFYING_QUESTION,
+      };
+    }
+
+    const userPrompt = data.clarification
+      ? `Original request: ${data.prompt}\nTheir answer: ${data.clarification}\nReturn the JSON object now.`
+      : `Request: ${data.prompt}\nReturn the JSON object now.`;
+    const raw = await callClaude(ROUTER_SYSTEM, userPrompt, 220, "route");
+    if (isRateLimited(raw)) return raw;
+    return parseRouteModelOutput(raw, combined, priceHint, round);
   });
