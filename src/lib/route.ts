@@ -66,19 +66,70 @@ export function isSafetyStop(value: unknown): value is SafetyStop {
   return safety === "blocked" || safety === "self_harm";
 }
 
-export function extractPrice(text: string): number | null {
-  const match = text.match(/\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/);
-  if (!match) return null;
-  const amount = Number(match[1].replace(/,/g, "") + (match[2] ? `.${match[2]}` : ""));
-  if (!Number.isFinite(amount) || amount < 0 || amount > 10_000_000) return null;
+const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)`;
+const K_SUFFIX = String.raw`\s*(k)?`;
+
+/** Price phrases, most specific first. Bare product numbers are intentionally absent. */
+const PRICE_PATTERNS: RegExp[] = [
+  new RegExp(String.raw`\$\s*${NUMBER}${K_SUFFIX}\b`, "i"),
+  new RegExp(String.raw`\b${NUMBER}${K_SUFFIX}\s*\$`),
+  new RegExp(String.raw`\b(?:usd|us\$)\s*${NUMBER}${K_SUFFIX}\b`, "i"),
+  new RegExp(String.raw`\b${NUMBER}${K_SUFFIX}\s*(?:usd|dollars?)\b`, "i"),
+  new RegExp(
+    String.raw`\b(?:around|about|approx(?:imately)?|~)\s*\$?\s*${NUMBER}${K_SUFFIX}\b`,
+    "i",
+  ),
+  new RegExp(String.raw`\b${NUMBER}\s*k\b`, "i"),
+];
+
+const PRICE_STRIP = new RegExp(
+  String.raw`(?:\$\s*${NUMBER}${K_SUFFIX}\b|\b${NUMBER}${K_SUFFIX}\s*\$|\b(?:usd|us\$)\s*${NUMBER}${K_SUFFIX}\b|\b${NUMBER}${K_SUFFIX}\s*(?:usd|dollars?)\b|\b(?:around|about|approx(?:imately)?|~)\s*\$?\s*${NUMBER}${K_SUFFIX}\b|\b${NUMBER}\s*k\b)`,
+  "gi",
+);
+
+function amountFrom(raw: string, kilo: boolean, phrase: string): number | null {
+  const value = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (
+    kilo &&
+    !/\$|usd|dollar/i.test(phrase) &&
+    /k\s*(?:tv|monitor|display|video|uhd|resolution)\b/i.test(phrase)
+  ) {
+    return null;
+  }
+  const amount = kilo ? value * 1000 : value;
+  if (amount > 10_000_000) return null;
+  if (!kilo && !/\$|usd|dollar/i.test(phrase) && amount >= 1900 && amount <= 2099) return null;
   return amount;
 }
 
+function usableModelPrice(amount: number | null, prompt: string): number | null {
+  if (amount == null || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) return null;
+  const digits = String(Math.round(amount));
+  if (new RegExp(`[A-Za-z]${digits}\\b`).test(prompt)) return null;
+  if (new RegExp(`\\b(?:iphone|pixel|galaxy|playstation|ps)\\s*${digits}\\b`, "i").test(prompt)) {
+    return null;
+  }
+  if (amount >= 1900 && amount <= 2099 && !/\$|usd|dollar|\bk\b/i.test(prompt)) return null;
+  if (!new RegExp(`\\b${digits}\\b`).test(prompt)) return null;
+  return amount;
+}
+
+export function extractPrice(text: string): number | null {
+  for (const pattern of PRICE_PATTERNS) {
+    const match = pattern.exec(text);
+    pattern.lastIndex = 0;
+    if (!match || match.index == null) continue;
+    const kilo = /k/i.test(match[2] ?? "") || /\d\s*k\b/i.test(match[0]);
+    const context = text.slice(match.index, match.index + match[0].length + 16);
+    const amount = amountFrom(match[1], kilo, context);
+    if (amount != null) return amount;
+  }
+  return null;
+}
+
 export function shortItem(text: string): string {
-  const stripped = text
-    .replace(/\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const stripped = text.replace(PRICE_STRIP, " ").replace(/\s+/g, " ").trim();
   return (stripped || text).slice(0, 200);
 }
 
@@ -221,7 +272,8 @@ export function parseRouteModelOutput(
     const json = JSON.parse(match[0]) as unknown;
     const parsed = routeResultSchema.safeParse(json);
     if (!parsed.success) return fallbackRoute(prompt, priceHint);
-    const price = parsed.data.price ?? priceHint ?? extractPrice(prompt) ?? null;
+    const fromText = extractPrice(prompt);
+    const price = fromText ?? priceHint ?? usableModelPrice(parsed.data.price, prompt) ?? null;
     return settleRoute({ ...parsed.data, price }, round);
   } catch {
     return fallbackRoute(prompt, priceHint);

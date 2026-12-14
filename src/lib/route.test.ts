@@ -6,6 +6,7 @@ import {
   localSafety,
   parseRouteModelOutput,
   settleRoute,
+  shortItem,
 } from "./route.ts";
 import {
   TRENDING_EXAMPLES,
@@ -27,6 +28,23 @@ assert.equal(localClassify("$400 headphones", 400), "uncertain");
 
 assert.equal(extractPrice("a $4,000 Japan trip"), 4000);
 assert.equal(extractPrice("$400 headphones"), 400);
+assert.equal(extractPrice("$3000 headphones"), 3000);
+assert.equal(extractPrice("$3,000 headphones"), 3000);
+assert.equal(extractPrice("3000$ headphones"), 3000);
+assert.equal(extractPrice("3,000$ headphones"), 3000);
+assert.equal(extractPrice("3000 dollars headphones"), 3000);
+assert.equal(extractPrice("3k headphones"), 3000);
+assert.equal(extractPrice("$3k headphones"), 3000);
+assert.equal(extractPrice("3.5k headphones"), 3500);
+assert.equal(extractPrice("USD 3000 headphones"), 3000);
+assert.equal(extractPrice("3000 usd headphones"), 3000);
+assert.equal(extractPrice("around 3000 headphones"), 3000);
+assert.equal(extractPrice("iPhone 16"), null);
+assert.equal(extractPrice("Sony XM5"), null);
+assert.equal(extractPrice("PS5"), null);
+assert.equal(extractPrice("a 4k tv"), null);
+assert.equal(extractPrice("trip in 2026"), null);
+assert.equal(shortItem("3000$ headphones"), "headphones");
 
 const clarified = settleRoute(
   {
