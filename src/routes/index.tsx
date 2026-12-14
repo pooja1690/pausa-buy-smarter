@@ -30,6 +30,11 @@ import {
   type RouteLabel,
   type RouteResult,
 } from "@/lib/route";
+import {
+  TRENDING_EXAMPLES,
+  pickTrendingChips,
+  type TrendingExample,
+} from "@/lib/trending-examples";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -586,9 +591,14 @@ function PausaApp() {
             if (validationError) setValidationError(null);
             if (limitMessage) setLimitMessage(null);
           }}
-          onStart={() => {
+          onStart={(text) => {
+            const prompt = (text ?? item).trim();
+            if (text) setItem(text);
             const hint = price ? Number(price) : undefined;
-            void startRoute(item, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
+            void startRoute(prompt, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
+          }}
+          onChip={(text) => {
+            record({ name: "example_chip_tap", text });
           }}
           error={limitMessage ?? validationError}
           submitting={validating}
@@ -988,15 +998,45 @@ function EntryScreen({
   item,
   setItem,
   onStart,
+  onChip,
   error,
   submitting,
 }: {
   item: string;
   setItem: (s: string) => void;
-  onStart: () => void;
+  onStart: (text?: string) => void;
+  onChip: (text: string) => void;
   error: string | null;
   submitting: boolean;
 }) {
+  const [focused, setFocused] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+  const [chips, setChips] = useState<TrendingExample[]>([]);
+  const placeholderTexts = TRENDING_EXAMPLES.map((example) => example.text);
+  const rotate = !reduceMotion && !focused && !item.trim();
+
+  useEffect(() => {
+    setChips(pickTrendingChips());
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => setReduceMotion(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+
+  useEffect(() => {
+    if (!rotate) return;
+    const id = window.setInterval(() => {
+      setPlaceholderIndex((current) => (current + 1) % placeholderTexts.length);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [rotate, placeholderTexts.length]);
+
+  const placeholder = reduceMotion
+    ? placeholderTexts[0]
+    : (placeholderTexts[placeholderIndex] ?? placeholderTexts[0]);
+
   return (
     <main className="flex-1 flex flex-col justify-center fade-up">
       <p className="text-[11px] tracking-label text-foreground mb-4">Take a PAUSA</p>
@@ -1017,7 +1057,9 @@ function EntryScreen({
             value={item}
             maxLength={400}
             onChange={(e) => setItem(e.target.value)}
-            placeholder="$400 headphones, a $4,000 Japan trip, AirPods vs Sony XM5"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder={placeholder}
             aria-invalid={!!error}
             className={cn(
               "w-full rounded-[16px] bg-white border px-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:ring-4 transition",
@@ -1032,6 +1074,24 @@ function EntryScreen({
             </p>
           )}
         </div>
+        {chips.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {chips.map((example) => (
+              <button
+                key={example.text}
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  onChip(example.text);
+                  onStart(example.text);
+                }}
+                className="min-h-10 max-w-full rounded-full border border-border bg-white px-4 py-2 text-left text-sm font-light text-foreground active:scale-[0.99] disabled:opacity-40"
+              >
+                {example.text}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <p className="text-xs font-light pt-1 px-1 text-foreground">
           Purchases and spending. A few quick taps.
         </p>

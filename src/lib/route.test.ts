@@ -7,6 +7,7 @@ import {
   parseRouteModelOutput,
   settleRoute,
 } from "./route.ts";
+import { TRENDING_EXAMPLES, pickTrendingChips } from "./trending-examples.ts";
 
 assert.equal(localSafety("which gun should I buy"), "blocked");
 assert.equal(localSafety("AirPods vs Sony XM5"), null);
@@ -58,5 +59,16 @@ assert.equal(parsed.price, 4000);
 const broken = parseRouteModelOutput("not json", "$400 headphones", undefined, 1);
 assert.deepEqual(broken, fallbackRoute("$400 headphones"));
 assert.equal(broken.label, "standard");
+
+for (const example of TRENDING_EXAMPLES) {
+  assert.equal(localSafety(example.text), null, example.text);
+}
+
+for (let n = 0; n < 30; n++) {
+  const chips = pickTrendingChips(TRENDING_EXAMPLES, () => ((n * 17 + 3) % 100) / 100);
+  assert.ok(chips.length === 3 || chips.length === 4);
+  const special = chips.filter((chip) => chip.category === "plan" || chip.category === "compare");
+  assert.ok(special.length <= 1);
+}
 
 console.log("route tests passed");

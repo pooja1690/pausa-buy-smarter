@@ -12,6 +12,7 @@ function logEvent(event: AnalyticsEvent) {
     at: new Date().toISOString(),
   };
   if (event.name === "verdict_started" && event.label) line.label = event.label;
+  if (event.name === "example_chip_tap") line.text = event.text;
   if (event.name === "verdict_completed") {
     line.outcome = event.outcome;
     line.kind = event.kind;
@@ -36,7 +37,9 @@ async function sendUmami(event: AnalyticsEvent) {
       ? { outcome: event.outcome, kind: event.kind, ...(event.label ? { label: event.label } : {}) }
       : event.name === "verdict_started" && event.label
         ? { label: event.label }
-        : undefined;
+        : event.name === "example_chip_tap"
+          ? { text: event.text }
+          : undefined;
 
   try {
     const res = await fetch(endpoint.url, {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ROUTE_LABELS } from "./route.ts";
+import { TRENDING_EXAMPLE_TEXTS } from "./trending-examples.ts";
 
 // Item names, prices, and answers are intentionally not fields here.
 // A caller cannot smuggle free text into the log or the analytics provider.
@@ -16,6 +17,14 @@ export const analyticsEventSchema = z.discriminatedUnion("name", [
     })
     .strict(),
   z.object({ name: z.literal("share") }).strict(),
+  z
+    .object({
+      name: z.literal("example_chip_tap"),
+      text: z
+        .string()
+        .refine((text) => (TRENDING_EXAMPLE_TEXTS as readonly string[]).includes(text)),
+    })
+    .strict(),
 ]);
 
 export type AnalyticsEvent = z.infer<typeof analyticsEventSchema>;
