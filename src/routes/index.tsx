@@ -1154,6 +1154,46 @@ function PreparingScreen({ item, deep = false }: { item: string; deep?: boolean 
   );
 }
 
+function formatDollars(raw: string): string {
+  const amount = Number(raw);
+  if (!Number.isFinite(amount)) return raw;
+  return amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function PriceField({ price, onPrice }: { price: string; onPrice: (value: string) => void }) {
+  const known = price.trim() !== "" && Number(price) > 0;
+  const [editing, setEditing] = useState(!known);
+  if (!known || editing) {
+    return (
+      <div className="relative mb-4">
+        <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">$</span>
+        <input
+          inputMode="decimal"
+          value={price}
+          maxLength={12}
+          onChange={(e) => onPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+          placeholder="Price (optional)"
+          aria-label="Price"
+          className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
+        />
+      </div>
+    );
+  }
+  return (
+    <p className="mb-4 text-sm font-light text-foreground">
+      Price: ${formatDollars(price)}
+      <span className="text-border"> · </span>
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        className="inline-flex min-h-10 items-center underline underline-offset-4"
+      >
+        Edit
+      </button>
+    </p>
+  );
+}
+
 /* ---------------- Questions ---------------- */
 
 const answerStyles: Record<number, string> = {
@@ -1214,20 +1254,7 @@ function QuestionScreen({
         </p>
 
         <h2 className="text-3xl leading-snug mb-8 font-regular text-foreground">{prompt}</h2>
-        {onPrice ? (
-          <div className="relative mb-4">
-            <span className="absolute left-5 top-1/2 -translate-y-1/2 text-border">$</span>
-            <input
-              inputMode="decimal"
-              value={price ?? ""}
-              maxLength={12}
-              onChange={(e) => onPrice(e.target.value.replace(/[^0-9.]/g, ""))}
-              placeholder="Price (optional)"
-              aria-label="Price"
-              className="w-full rounded-[16px] bg-white border border-border pl-9 pr-5 py-4 text-base text-foreground placeholder:text-border outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10 transition"
-            />
-          </div>
-        ) : null}
+        {onPrice ? <PriceField price={price ?? ""} onPrice={onPrice} /> : null}
         {modeSwitch}
 
         <div className="space-y-3 mt-auto">
