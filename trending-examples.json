@@ -1,0 +1,20 @@
+{
+  "updatedAt": "2026-12-13",
+  "examples": [
+    { "text": "$400 noise-cancelling headphones", "category": "standard" },
+    { "text": "AirPods vs Sony XM5", "category": "compare" },
+    { "text": "a $60 Stanley tumbler", "category": "quick" },
+    { "text": "$250 Dyson Airwrap dupe", "category": "standard" },
+    { "text": "$1,200 iPhone upgrade", "category": "standard" },
+    { "text": "a $150 viral skincare set", "category": "standard" },
+    { "text": "$90 Lululemon belt bag", "category": "standard" },
+    { "text": "a $500 gaming console as a gift", "category": "standard" },
+    { "text": "$35 Labubu blind box", "category": "quick" },
+    { "text": "$80 Ugg minis", "category": "standard" },
+    { "text": "a $3,000 Japan trip", "category": "plan" },
+    { "text": "toothpaste", "category": "standard" },
+    { "text": "a $28 Sephora holiday mini set", "category": "quick" },
+    { "text": "$45 heated socks", "category": "quick" },
+    { "text": "a $75 cashmere scarf", "category": "standard" }
+  ]
+}
