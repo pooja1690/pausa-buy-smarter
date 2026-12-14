@@ -32,6 +32,8 @@ import {
 } from "@/lib/route";
 import {
   TRENDING_EXAMPLES,
+  initialTrendingChips,
+  loadTrendingExamples,
   pickTrendingChips,
   type TrendingExample,
 } from "@/lib/trending-examples";
@@ -1012,17 +1014,32 @@ function EntryScreen({
   const [focused, setFocused] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
-  const [chips, setChips] = useState<TrendingExample[]>([]);
-  const placeholderTexts = TRENDING_EXAMPLES.map((example) => example.text);
+  const [examples, setExamples] = useState<readonly TrendingExample[]>(TRENDING_EXAMPLES);
+  const [chips, setChips] = useState<TrendingExample[]>(() => initialTrendingChips());
+  const placeholderTexts = examples.map((example) => example.text);
   const rotate = !reduceMotion && !focused && !item.trim();
 
   useEffect(() => {
-    setChips(pickTrendingChips());
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => setReduceMotion(media.matches);
     apply();
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadTrendingExamples().then((remote) => {
+      if (cancelled || !remote) return;
+      const current = new Set(TRENDING_EXAMPLES.map((example) => example.text));
+      const next = new Set(remote.map((example) => example.text));
+      const same = current.size === next.size && [...current].every((text) => next.has(text));
+      setExamples(remote);
+      if (!same) setChips(pickTrendingChips(remote));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

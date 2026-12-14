@@ -123,7 +123,14 @@ assert.equal(
 assert.equal(
   analyticsEventSchema.safeParse({
     name: "example_chip_tap",
-    text: "should I take the new job offer",
+    text: "see https://example.com",
+  }).success,
+  false,
+);
+assert.equal(
+  analyticsEventSchema.safeParse({
+    name: "example_chip_tap",
+    text: "<b>headphones</b>",
   }).success,
   false,
 );

@@ -7,7 +7,12 @@ import {
   parseRouteModelOutput,
   settleRoute,
 } from "./route.ts";
-import { TRENDING_EXAMPLES, pickTrendingChips } from "./trending-examples.ts";
+import {
+  TRENDING_EXAMPLES,
+  isAllowedExampleText,
+  parseTrendingPayload,
+  pickTrendingChips,
+} from "./trending-examples.ts";
 
 assert.equal(localSafety("which gun should I buy"), "blocked");
 assert.equal(localSafety("AirPods vs Sony XM5"), null);
@@ -70,5 +75,38 @@ for (let n = 0; n < 30; n++) {
   const special = chips.filter((chip) => chip.category === "plan" || chip.category === "compare");
   assert.ok(special.length <= 1);
 }
+
+const remote = parseTrendingPayload({
+  updatedAt: "2026-12-13",
+  examples: [
+    { text: "$400 noise-cancelling headphones", category: "standard" },
+    { text: "AirPods vs Sony XM5", category: "compare" },
+    { text: " <b>bad</b> ", category: "quick" },
+    { text: "see https://example.com", category: "standard" },
+    { text: "a $60 Stanley tumbler", category: "quick" },
+    { text: "x".repeat(81), category: "standard" },
+    { text: "a $3,000 Japan trip", category: "plan" },
+    { text: "not a category", category: "essential" },
+  ],
+});
+assert.ok(remote);
+assert.deepEqual(
+  remote?.map((example) => example.text),
+  [
+    "$400 noise-cancelling headphones",
+    "AirPods vs Sony XM5",
+    "a $60 Stanley tumbler",
+    "a $3,000 Japan trip",
+  ],
+);
+assert.equal(parseTrendingPayload({ examples: remote?.slice(0, 3) }), null);
+assert.equal(isAllowedExampleText("www.example.com/deal"), false);
+
+const many = Array.from({ length: 40 }, (_, index) => ({
+  text: `gift ${index + 1} for $${index + 10}`,
+  category: "standard",
+}));
+const capped = parseTrendingPayload({ examples: many });
+assert.equal(capped?.length, 30);
 
 console.log("route tests passed");
