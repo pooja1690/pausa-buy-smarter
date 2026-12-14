@@ -1,20 +1,97 @@
 {
-  "updatedAt": "2026-12-13",
+  "updatedAt": "2026-12-14",
   "examples": [
-    { "text": "$400 noise-cancelling headphones", "category": "standard" },
-    { "text": "AirPods vs Sony XM5", "category": "compare" },
-    { "text": "a $60 Stanley tumbler", "category": "quick" },
-    { "text": "$250 Dyson Airwrap dupe", "category": "standard" },
-    { "text": "$1,200 iPhone upgrade", "category": "standard" },
-    { "text": "a $150 viral skincare set", "category": "standard" },
-    { "text": "$90 Lululemon belt bag", "category": "standard" },
-    { "text": "a $500 gaming console as a gift", "category": "standard" },
-    { "text": "$35 Labubu blind box", "category": "quick" },
-    { "text": "$80 Ugg minis", "category": "standard" },
-    { "text": "a $3,000 Japan trip", "category": "plan" },
-    { "text": "toothpaste", "category": "standard" },
-    { "text": "a $28 Sephora holiday mini set", "category": "quick" },
-    { "text": "$45 heated socks", "category": "quick" },
-    { "text": "a $75 cashmere scarf", "category": "standard" }
+    {
+      "text": "$499 Switch 2 Mario Kart bundle",
+      "category": "standard"
+    },
+    {
+      "text": "Switch 2 vs PS5 for Christmas",
+      "category": "compare"
+    },
+    {
+      "text": "$65 Camp Snap screen-free camera",
+      "category": "quick"
+    },
+    {
+      "text": "Camp Snap vs Kodak Charmera keychain camera",
+      "category": "compare"
+    },
+    {
+      "text": "$30 Kodak Charmera blind box camera",
+      "category": "quick"
+    },
+    {
+      "text": "$20 viral desk goose figurine",
+      "category": "quick"
+    },
+    {
+      "text": "$35 candle warmer lamp",
+      "category": "quick"
+    },
+    {
+      "text": "$449 KitchenAid stand mixer on sale",
+      "category": "standard"
+    },
+    {
+      "text": "$60 Footsac wearable blanket",
+      "category": "quick"
+    },
+    {
+      "text": "$90 Hulken rolling tote",
+      "category": "quick"
+    },
+    {
+      "text": "$87 medicube body care set",
+      "category": "quick"
+    },
+    {
+      "text": "$40 medicube Zero Pore Pads",
+      "category": "quick"
+    },
+    {
+      "text": "$349 Shark CryoGlow LED face mask",
+      "category": "standard"
+    },
+    {
+      "text": "$145 Ugg Elea slippers",
+      "category": "standard"
+    },
+    {
+      "text": "$24 Eadem tinted lip balm",
+      "category": "quick"
+    },
+    {
+      "text": "$92 Ray-Ban sunglasses on sale",
+      "category": "quick"
+    },
+    {
+      "text": "$120 adjustable roller skates",
+      "category": "standard"
+    },
+    {
+      "text": "$100 podcast mic for a side hustle",
+      "category": "standard"
+    },
+    {
+      "text": "$31 5-in-1 induction speaker stand",
+      "category": "quick"
+    },
+    {
+      "text": "$17 LED drawing board stocking stuffer",
+      "category": "quick"
+    },
+    {
+      "text": "$130 Nike V5 RNR sneakers",
+      "category": "standard"
+    },
+    {
+      "text": "$800 total Christmas gift budget for family",
+      "category": "plan"
+    },
+    {
+      "text": "$1,500 holiday road trip to see family",
+      "category": "plan"
+    }
   ]
 }
