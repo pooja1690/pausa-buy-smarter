@@ -1,96 +1,96 @@
 {
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-15",
   "examples": [
     {
-      "text": "$499 Switch 2 Mario Kart bundle",
+      "text": "$27 Labubu blind box restock",
+      "category": "quick"
+    },
+    {
+      "text": "$50 Pokémon 30th Celebration Elite Trainer Box",
+      "category": "quick"
+    },
+    {
+      "text": "$113 resale Pokémon box or wait for a restock",
       "category": "standard"
     },
     {
-      "text": "Switch 2 vs PS5 for Christmas",
+      "text": "$30 Clickeez keyboard fidget pack",
+      "category": "quick"
+    },
+    {
+      "text": "$30 NeeDoh lava lamp squishy",
+      "category": "quick"
+    },
+    {
+      "text": "$33 KPop Demon Hunters Rumi singing doll",
+      "category": "quick"
+    },
+    {
+      "text": "$45 LEGO Star Wars advent calendar",
+      "category": "quick"
+    },
+    {
+      "text": "$130 Hapiko AI sticker printer",
+      "category": "standard"
+    },
+    {
+      "text": "$150 Toniebox 2 for a preschooler",
+      "category": "standard"
+    },
+    {
+      "text": "$179 Sphero BOLT coding robot",
+      "category": "standard"
+    },
+    {
+      "text": "$399 Microduck robot preorder shipping 2027",
+      "category": "standard"
+    },
+    {
+      "text": "$348 Sony WH-1000XM6 on sale",
+      "category": "standard"
+    },
+    {
+      "text": "AirPods Max 2 vs Sony WH-1000XM6",
       "category": "compare"
     },
     {
-      "text": "$65 Camp Snap screen-free camera",
-      "category": "quick"
-    },
-    {
-      "text": "Camp Snap vs Kodak Charmera keychain camera",
+      "text": "PS5 Pro vs PS5 Slim for Christmas",
       "category": "compare"
     },
     {
-      "text": "$30 Kodak Charmera blind box camera",
-      "category": "quick"
-    },
-    {
-      "text": "$20 viral desk goose figurine",
-      "category": "quick"
-    },
-    {
-      "text": "$35 candle warmer lamp",
-      "category": "quick"
-    },
-    {
-      "text": "$449 KitchenAid stand mixer on sale",
+      "text": "$299 Apple HomeView smart display",
       "category": "standard"
     },
     {
-      "text": "$60 Footsac wearable blanket",
-      "category": "quick"
-    },
-    {
-      "text": "$90 Hulken rolling tote",
-      "category": "quick"
-    },
-    {
-      "text": "$87 medicube body care set",
-      "category": "quick"
-    },
-    {
-      "text": "$40 medicube Zero Pore Pads",
-      "category": "quick"
-    },
-    {
-      "text": "$349 Shark CryoGlow LED face mask",
+      "text": "$1,400 LG C6 65-inch OLED TV on sale",
       "category": "standard"
     },
     {
-      "text": "$145 Ugg Elea slippers",
+      "text": "$140 JBL Charge 6 speaker",
       "category": "standard"
     },
     {
-      "text": "$24 Eadem tinted lip balm",
+      "text": "$70 Bissell Little Green portable cleaner",
       "category": "quick"
     },
     {
-      "text": "$92 Ray-Ban sunglasses on sale",
-      "category": "quick"
-    },
-    {
-      "text": "$120 adjustable roller skates",
+      "text": "$500 HP OmniBook 5 laptop for college",
       "category": "standard"
     },
     {
-      "text": "$100 podcast mic for a side hustle",
-      "category": "standard"
-    },
-    {
-      "text": "$31 5-in-1 induction speaker stand",
+      "text": "$100 Zelda edition Switch 2 Pro Controller",
       "category": "quick"
     },
     {
-      "text": "$17 LED drawing board stocking stuffer",
-      "category": "quick"
-    },
-    {
-      "text": "$130 Nike V5 RNR sneakers",
+      "text": "$1,059 Steam Frame VR headset",
       "category": "standard"
     },
     {
-      "text": "$800 total Christmas gift budget for family",
+      "text": "$1,000 Christmas gift budget for 6 kids",
       "category": "plan"
     },
     {
-      "text": "$1,500 holiday road trip to see family",
+      "text": "$2,000 New Year's ski weekend for a family of 4",
       "category": "plan"
     }
   ]
