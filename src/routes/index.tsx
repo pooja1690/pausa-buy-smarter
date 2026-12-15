@@ -1,7 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, History, Loader2, Pause, Sparkles, Telescope } from "lucide-react";
+import {
+  ArrowLeft,
+  History,
+  Loader2,
+  Pause,
+  Sparkles,
+  Telescope,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
 import { PrivacyLink } from "@/components/privacy-link";
 import { cn } from "@/lib/utils";
 import {
@@ -20,7 +29,9 @@ import {
   generateExplanation,
   routePrompt,
 } from "@/lib/ai.functions";
+import { saveDecision, saveDecisionFeedback } from "@/lib/decision-log.functions";
 import { trackAnalytics } from "@/lib/analytics.functions";
+import { rememberAnalyticsSource } from "@/lib/analytics";
 import type { AnalyticsEvent } from "@/lib/analytics-events";
 import { isRateLimited } from "@/lib/rate-limit";
 import {
@@ -30,6 +41,13 @@ import {
   type RouteLabel,
   type RouteResult,
 } from "@/lib/route";
+import {
+  interpretationLine,
+  questionsForReading,
+  type Ambiguity,
+  type ReadingChoice,
+  type ReadingKind,
+} from "@/lib/interpret";
 import {
   TRENDING_EXAMPLES,
   initialTrendingChips,
@@ -66,6 +84,7 @@ type Step =
   | "coming-soon"
   | "essential-check"
   | "essential-result"
+  | "interpret"
   | "preparing"
   | "questions"
   | "loading"
@@ -107,6 +126,10 @@ function PausaApp() {
   const [routeLabel, setRouteLabel] = useState<RouteLabel | null>(null);
   const [clarifyQuestion, setClarifyQuestion] = useState("");
   const [clarifyAnswer, setClarifyAnswer] = useState("");
+  const [interpretation, setInterpretation] = useState<string | null>(null);
+  const [ambiguity, setAmbiguity] = useState<Ambiguity | null>(null);
+  const [readingKind, setReadingKind] = useState<ReadingKind>("plain");
+  const [logId, setLogId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<string[]>([]);
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState<Choice[]>([]);
@@ -126,9 +149,72 @@ function PausaApp() {
   const fetchExplanation = useServerFn(generateExplanation);
   const fetchRoute = useServerFn(routePrompt);
   const track = useServerFn(trackAnalytics);
+  const saveLog = useServerFn(saveDecision);
+  const saveFeedback = useServerFn(saveDecisionFeedback);
+  const sourceRef = useRef<"web" | "extension">("web");
+  const fromChipRef = useRef(false);
+  const promptRef = useRef("");
+  const readingRef = useRef({ interpretation: null as string | null, edited: false });
+  const labelRef = useRef<"quick" | "standard">("standard");
+  const editPendingRef = useRef(false);
+  const resolvedReadingRef = useRef<{ item: string; line: string; kind: ReadingKind } | null>(null);
+  const startedAtRef = useRef(0);
+  const priceEditSent = useRef(false);
+  const quizRef = useRef({ live: false, index: 0, total: 0, sent: false });
 
   function record(event: AnalyticsEvent) {
-    void track({ data: event }).catch(() => {});
+    void track({ data: { ...event, source: event.source ?? sourceRef.current } }).catch(() => {});
+  }
+
+  function secondsSinceStart(): number {
+    if (!startedAtRef.current) return 0;
+    return Math.min(86_400, Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)));
+  }
+
+  function noteFrontDoor(category: RouteLabel, hasPrice: boolean) {
+    startedAtRef.current = Date.now();
+    priceEditSent.current = false;
+    record({
+      name: "front_door_submit",
+      category,
+      has_price: hasPrice,
+      from_example_chip: fromChipRef.current,
+    });
+  }
+
+  function priceKnown(routedPrice?: number | null): boolean {
+    if (routedPrice != null && routedPrice > 0) return true;
+    return price.trim() !== "" && Number(price) > 0;
+  }
+
+  function armQuiz(index: number, total: number) {
+    quizRef.current = { live: true, index, total, sent: false };
+  }
+
+  function disarmQuiz() {
+    quizRef.current.live = false;
+  }
+
+  function abandonQuiz() {
+    const quiz = quizRef.current;
+    if (!quiz.live || quiz.sent || quiz.total < 1) return;
+    quiz.sent = true;
+    quiz.live = false;
+    record({ name: "questions_abandoned", last_index: quiz.index, total: quiz.total });
+  }
+
+  function changePrice(value: string) {
+    if (!priceEditSent.current && value !== price) {
+      priceEditSent.current = true;
+      record({ name: "price_edit" });
+    }
+    setPrice(value);
+  }
+
+  function showLimited(message: string, next: Step) {
+    record({ name: "rate_limited_shown" });
+    setLimitMessage(message);
+    setStep(next);
   }
 
   const navigate = useNavigate();
@@ -141,6 +227,8 @@ function PausaApp() {
     const qPrice = params.get("price");
     const qEmbed = params.get("embed") === "1";
     const qAutostart = params.get("autostart") === "1";
+    if (qEmbed || qAutostart || params.get("utm_source") === "ext") sourceRef.current = "extension";
+    rememberAnalyticsSource(sourceRef.current);
     let nextItem = "";
     let nextPrice = "";
     if (qItem) {
@@ -172,6 +260,25 @@ function PausaApp() {
     }
   }, []);
 
+  const abandonRef = useRef(abandonQuiz);
+  abandonRef.current = abandonQuiz;
+
+  useEffect(() => {
+    function leave() {
+      abandonRef.current();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") leave();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, []);
+
   // Ref so autostart can call the latest startFlow without dep loops
   const autostartRef = useRef<((item: string, price: string) => void) | null>(null);
 
@@ -182,32 +289,38 @@ function PausaApp() {
     if (!import.meta.env.DEV || round !== 1 || typeof window === "undefined") return null;
     const flag = new URLSearchParams(window.location.search).get("stubRoute");
     if (!flag) return null;
+    const quiet = { interpretation: null, ambiguity: null };
     const stubs: Record<string, RouteResult> = {
-      plan: { label: "plan", item: "Japan trip", price: 4000, clarifyingQuestion: null },
+      plan: { label: "plan", item: "Japan trip", price: 4000, clarifyingQuestion: null, ...quiet },
       compare: {
         label: "compare",
         item: "AirPods vs Sony XM5",
         price: null,
         clarifyingQuestion: null,
+        ...quiet,
       },
       out_of_scope: {
         label: "out_of_scope",
         item: "job offer",
         price: null,
         clarifyingQuestion: null,
+        ...quiet,
       },
       clarify: {
         label: "needs_more_detail",
         item: "something",
         price: null,
         clarifyingQuestion: "What are you thinking of paying for?",
+        ...quiet,
       },
-      quick: { label: "quick", item: "lobster", price: 40, clarifyingQuestion: null },
+      quick: { label: "quick", item: "lobster", price: 40, clarifyingQuestion: null, ...quiet },
     };
     return stubs[flag] ?? null;
   }
 
-  function showSafety(kind: "blocked" | "self_harm") {
+  function showSafety(kind: "blocked" | "self_harm", frontDoor = false) {
+    if (frontDoor) noteFrontDoor(kind, priceKnown());
+    record({ name: kind === "self_harm" ? "self_harm_shown" : "blocked_shown" });
     record({ name: "verdict_started", label: kind === "self_harm" ? "self_harm" : "blocked" });
     setStep(kind === "self_harm" ? "support" : "blocked");
   }
@@ -221,16 +334,43 @@ function PausaApp() {
       kind: "essential",
       label: "routine_essential",
     });
+    record({
+      name: "verdict_shown",
+      verdict: "BUY",
+      category: "routine_essential",
+      question_count: 0,
+      seconds_to_verdict: secondsSinceStart(),
+    });
+    disarmQuiz();
+    const id = crypto.randomUUID();
+    setLogId(id);
+    remember({
+      id,
+      verdict: "BUY",
+      score: null,
+      reason:
+        "This looks like a routine essential. If you're out or running low, it's reasonable to buy.",
+      qa: [],
+      category: "routine_essential",
+    });
     setStep("essential-result");
   }
 
   function applyRoute(result: RouteResult, round: 1 | 2) {
+    const edited = editPendingRef.current;
+    const chosen = resolvedReadingRef.current;
+    editPendingRef.current = false;
+    resolvedReadingRef.current = null;
+    disarmQuiz();
+    const followUp = edited || chosen != null;
+    if (round === 1 && !followUp) noteFrontDoor(result.label, priceKnown(result.price));
     if (result.label === "blocked" || result.label === "self_harm") {
       showSafety(result.label);
       return;
     }
     if (result.label === "out_of_scope") {
       setRouteLabel("out_of_scope");
+      record({ name: "out_of_scope_shown" });
       record({ name: "verdict_started", label: "out_of_scope" });
       setStep("out-of-scope");
       return;
@@ -242,13 +382,20 @@ function PausaApp() {
     }
     const unclear = result.label === "needs_more_detail" || result.clarifyingQuestion != null;
     if (unclear && round === 1) {
+      record({ name: "needs_more_detail_shown" });
       setClarifyQuestion(result.clarifyingQuestion || "What are you thinking of paying for?");
       setClarifyAnswer("");
       setStep("clarify");
       return;
     }
-    if (result.item && result.label !== "routine_essential") setItem(result.item);
+    const phrase = chosen?.item || result.item;
+    if (phrase && result.label !== "routine_essential") setItem(phrase);
     if (result.price != null) setPrice(String(result.price));
+    const line = chosen?.line ?? result.interpretation;
+    readingRef.current = { interpretation: line, edited: edited || chosen != null };
+    setInterpretation(line);
+    setAmbiguity(chosen ? null : result.ambiguity);
+    setReadingKind(chosen?.kind ?? "plain");
     if (result.label === "routine_essential") {
       if (result.item) setItem(result.item);
       showEssential();
@@ -259,12 +406,98 @@ function PausaApp() {
         ? result.label
         : "standard";
     setRouteLabel(label);
+    if (label === "quick" || label === "standard") labelRef.current = label;
     if (label === "plan" || label === "compare") {
       record({ name: "verdict_started", label });
       setStep("coming-soon");
       return;
     }
-    void runQuestionnaire(result.item || item, label);
+    if (result.ambiguity && !chosen) {
+      const kind = result.ambiguity.choices[0].kind;
+      if (kind !== "plain" && kind !== "real") {
+        record({ name: "ambiguity_shown", category: kind });
+      }
+      setStep("interpret");
+      return;
+    }
+    void runQuestionnaire(phrase || item, label, line, chosen?.kind ?? "plain");
+  }
+
+  function currentPrice(): number | null {
+    const amount = price ? parseFloat(price) : NaN;
+    return Number.isFinite(amount) && amount > 0 ? amount : null;
+  }
+
+  function chooseReading(choice: ReadingChoice) {
+    record({ name: "ambiguity_choice", choice_index: choice.id === "real" ? 1 : 0 });
+    const line = interpretationLine(choice.item, currentPrice(), choice.note);
+    resolvedReadingRef.current = { item: choice.item, line, kind: choice.kind };
+    void startRoute(choice.item, currentPrice() ?? undefined, 1, undefined, true);
+  }
+
+  function editReading(next: string) {
+    const noun = next.trim().slice(0, 200);
+    if (!noun) return;
+    record({ name: "interpretation_edit" });
+    editPendingRef.current = true;
+    resolvedReadingRef.current = null;
+    void startRoute(noun, currentPrice() ?? undefined, 1, undefined, true);
+  }
+
+  function anonId(): string {
+    const key = "pausa.anon.v1";
+    try {
+      const existing = localStorage.getItem(key);
+      if (
+        existing &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing)
+      ) {
+        return existing;
+      }
+      const id = crypto.randomUUID();
+      localStorage.setItem(key, id);
+      return id;
+    } catch {
+      return crypto.randomUUID();
+    }
+  }
+
+  function remember(snapshot: {
+    id: string;
+    verdict: Decision;
+    score: number | null;
+    reason: string;
+    qa: { question: string; answer: string }[];
+    category: string | null;
+  }) {
+    void saveLog({
+      data: {
+        id: snapshot.id,
+        anonId: anonId(),
+        source: sourceRef.current,
+        fromExampleChip: fromChipRef.current,
+        queryText: (promptRef.current || item).slice(0, 400),
+        price: currentPrice(),
+        routerCategory: snapshot.category,
+        interpretation: readingRef.current.interpretation,
+        interpretationEdited: readingRef.current.edited,
+        qa: snapshot.qa,
+        verdict: snapshot.verdict,
+        score: snapshot.score,
+        reason: snapshot.reason,
+      },
+    }).catch(() => {});
+  }
+
+  function sendVerdictFeedback(right: boolean, text: string | null) {
+    const verdict = result?.decision ?? "BUY";
+    if (right) record({ name: "feedback_yes", verdict });
+    else if (text?.trim()) record({ name: "feedback_text_submitted", verdict });
+    else record({ name: "feedback_no", verdict });
+    if (!logId) return;
+    void saveFeedback({
+      data: { id: logId, anonId: anonId(), right, text },
+    }).catch(() => {});
   }
 
   async function startRoute(
@@ -272,6 +505,7 @@ function PausaApp() {
     priceHint?: number,
     round: 1 | 2 = 1,
     clarification?: string,
+    keepOriginal = false,
   ) {
     const trimmed = prompt.trim();
     setValidationError(null);
@@ -281,7 +515,10 @@ function PausaApp() {
       setStep("entry");
       return;
     }
-    if (round === 1) setSourcePrompt(trimmed);
+    if (round === 1 && !keepOriginal) {
+      setSourcePrompt(trimmed);
+      promptRef.current = trimmed;
+    }
     const localHit = localSafety([trimmed, clarification].filter(Boolean).join("\n"));
     const stub = localHit ? null : devStubRoute(round);
     if (stub) {
@@ -299,18 +536,24 @@ function PausaApp() {
         },
       });
       if (isRateLimited(routed)) {
-        setLimitMessage(routed.message);
-        setStep(round === 2 ? "clarify" : "entry");
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
+        showLimited(routed.message, round === 2 ? "clarify" : "entry");
         return;
       }
       if (isSafetyStop(routed)) {
-        showSafety(routed.safety);
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
+        showSafety(routed.safety, round === 1 && !keepOriginal);
         return;
       }
       applyRoute(routed, round);
     } catch {
-      if (localHit) showSafety(localHit);
-      else applyRoute(fallbackRoute(trimmed, priceHint), round);
+      if (localHit) {
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
+        showSafety(localHit, round === 1 && !keepOriginal);
+      } else applyRoute(fallbackRoute(trimmed, priceHint), round);
     } finally {
       setValidating(false);
     }
@@ -321,34 +564,43 @@ function PausaApp() {
     void startRoute(itemArg, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
   };
 
-  async function runQuestionnaire(phrase: string, label: "quick" | "standard") {
+  async function runQuestionnaire(
+    phrase: string,
+    label: "quick" | "standard",
+    reading: string | null = interpretation,
+    kind: ReadingKind = readingKind,
+  ) {
     const trimmed = (phrase || item).trim();
     setRouteLabel(label);
+    labelRef.current = label;
     setStep("preparing");
     setQIndex(0);
     setAnswers([]);
     setDeepQuestions([]);
     setDeepAnswers([]);
     setDeepIndex(0);
-    let qs: string[] = FALLBACK_QUESTIONS;
+    const tailored = questionsForReading(kind, null);
+    let qs: string[] = tailored.length === QUICK_COUNT ? tailored : FALLBACK_QUESTIONS;
     try {
-      const r = await fetchQuestions({ data: { item: trimmed, count: QUICK_COUNT } });
+      const r = await fetchQuestions({
+        data: { item: trimmed, count: QUICK_COUNT, interpretation: reading, kind },
+      });
       if (isSafetyStop(r)) {
         showSafety(r.safety);
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("entry");
+        showLimited(r.message, "entry");
         return;
       }
-      if (r.questions?.length === QUICK_COUNT) qs = r.questions;
+      if (r.questions?.length === QUICK_COUNT) qs = questionsForReading(kind, r.questions);
     } catch {
-      /* keep fallback */
+      /* keep fallback; the server already counted ai_fallback */
     }
     if (trimmed) setItem(trimmed);
     record({ name: "verdict_started", label });
     setQuestions(qs);
+    armQuiz(0, qs.length);
     setStep("questions");
   }
 
@@ -386,8 +638,9 @@ function PausaApp() {
   }
 
   async function finalizeQuick(allAnswers: Choice[]) {
+    disarmQuiz();
     setStep("loading");
-    const { decision } = scoreAnswers(allAnswers);
+    const { decision, score } = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
     const signals = buildSignals(item.trim(), questions, allAnswers, priceNum);
     let explanation = fallbackExplanation(decision);
@@ -400,8 +653,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("quick-paused");
+        showLimited(r.message, "quick-paused");
         return;
       }
       if (r.explanation) explanation = r.explanation;
@@ -422,6 +674,18 @@ function PausaApp() {
       estUses,
       questions,
     });
+    setLogId(id);
+    remember({
+      id,
+      verdict: decision,
+      score,
+      reason: explanation,
+      qa: questions.map((question, index) => ({
+        question,
+        answer: ANSWER_OPTIONS[allAnswers[index]] ?? "",
+      })),
+      category: routeLabel ?? labelRef.current,
+    });
     setResult({ decision, explanation, id, estUses, deep: false });
     record({
       name: "verdict_completed",
@@ -429,13 +693,22 @@ function PausaApp() {
       kind: "questions",
       label: routeLabel ?? "standard",
     });
+    record({
+      name: "verdict_shown",
+      verdict: decision,
+      category: routeLabel ?? "standard",
+      question_count: questions.length,
+      seconds_to_verdict: secondsSinceStart(),
+    });
     setStep("result");
   }
 
   async function answer(choice: Choice) {
+    record({ name: "question_answered", index: qIndex, total: questions.length });
     const next = [...answers, choice];
     setAnswers(next);
     if (next.length < questions.length) {
+      quizRef.current.index = qIndex + 1;
       setQIndex(qIndex + 1);
       return;
     }
@@ -459,8 +732,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(res)) {
-        setLimitMessage(res.message);
-        setStep("result");
+        showLimited(res.message, "result");
         return;
       }
       if (res.questions?.length === remaining) dq = res.questions;
@@ -469,20 +741,23 @@ function PausaApp() {
     }
     setLimitMessage(null);
     setDeepQuestions(dq);
+    armQuiz(0, dq.length);
     setStep("deep-questions");
   }
 
   async function startDeep() {
     if (!result) return;
+    record({ name: "go_deeper_tap" });
     await startDeepWith(result);
   }
 
   async function finishDeep(nextDeep: Choice[]) {
     if (!result) return;
+    disarmQuiz();
     setStep("deep-loading");
     const allAnswers = [...answers, ...nextDeep];
     const allQuestions = [...questions, ...deepQuestions];
-    const { decision } = scoreAnswers(allAnswers);
+    const { decision, score } = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
     const signals = buildSignals(item.trim(), allQuestions, allAnswers, priceNum);
     let explanation = fallbackExplanation(decision);
@@ -495,8 +770,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("deep-paused");
+        showLimited(r.message, "deep-paused");
         return;
       }
       if (r.explanation) explanation = r.explanation;
@@ -505,6 +779,17 @@ function PausaApp() {
     }
     setLimitMessage(null);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
+    remember({
+      id: result.id,
+      verdict: decision,
+      score,
+      reason: explanation,
+      qa: allQuestions.map((question, index) => ({
+        question,
+        answer: ANSWER_OPTIONS[allAnswers[index]] ?? "",
+      })),
+      category: routeLabel ?? labelRef.current,
+    });
     setResult({ ...result, decision, explanation, deep: true });
     record({
       name: "verdict_completed",
@@ -512,13 +797,20 @@ function PausaApp() {
       kind: "deep",
       label: routeLabel ?? "standard",
     });
+    record({
+      name: "deeper_verdict_shown",
+      verdict: decision,
+      changed: decision !== result.decision,
+    });
     setStep("result");
   }
 
   async function answerDeep(choice: Choice) {
+    record({ name: "question_answered", index: deepIndex, total: deepQuestions.length });
     const next = [...deepAnswers, choice];
     setDeepAnswers(next);
     if (next.length < deepQuestions.length) {
+      quizRef.current.index = deepIndex + 1;
       setDeepIndex(deepIndex + 1);
       return;
     }
@@ -542,22 +834,38 @@ function PausaApp() {
     setDeepQuestions([]);
     setDeepIndex(0);
     setResult(null);
+    setInterpretation(null);
+    setAmbiguity(null);
+    setReadingKind("plain");
+    setLogId(null);
+    readingRef.current = { interpretation: null, edited: false };
+    fromChipRef.current = false;
+    startedAtRef.current = 0;
+    priceEditSent.current = false;
+    abandonQuiz();
   }
 
   function goBack() {
     if (qIndex === 0) {
-      setStep("entry");
+      if (ambiguity) setStep("interpret");
+      else {
+        abandonQuiz();
+        setStep("entry");
+      }
       return;
     }
+    quizRef.current.index = qIndex - 1;
     setAnswers(answers.slice(0, -1));
     setQIndex(qIndex - 1);
   }
 
   function goBackDeep() {
     if (deepIndex === 0) {
+      disarmQuiz();
       setStep("result");
       return;
     }
+    quizRef.current.index = deepIndex - 1;
     setDeepAnswers(deepAnswers.slice(0, -1));
     setDeepIndex(deepIndex - 1);
   }
@@ -594,12 +902,14 @@ function PausaApp() {
             if (limitMessage) setLimitMessage(null);
           }}
           onStart={(text) => {
+            if (!text) fromChipRef.current = false;
             const prompt = (text ?? item).trim();
             if (text) setItem(text);
             const hint = price ? Number(price) : undefined;
             void startRoute(prompt, hint != null && Number.isFinite(hint) ? hint : undefined, 1);
           }}
           onChip={(text) => {
+            fromChipRef.current = true;
             record({ name: "example_chip_tap", text });
           }}
           error={limitMessage ?? validationError}
@@ -637,6 +947,15 @@ function PausaApp() {
         />
       )}
 
+      {step === "interpret" && ambiguity && (
+        <InterpretScreen
+          item={item.trim()}
+          ambiguity={ambiguity}
+          onChoose={chooseReading}
+          onBack={() => setStep("entry")}
+        />
+      )}
+
       {step === "essential-check" && (
         <EssentialCheckScreen
           item={item.trim()}
@@ -654,6 +973,7 @@ function PausaApp() {
           onMarkNeeded={saveEssentialBuy}
           onPausa={() => void runQuestionnaire(item, "standard")}
           onReset={reset}
+          onFeedback={sendVerdictFeedback}
         />
       )}
 
@@ -667,7 +987,10 @@ function PausaApp() {
           onAnswer={answer}
           onBack={goBack}
           price={qIndex === 0 ? price : undefined}
-          onPrice={qIndex === 0 ? setPrice : undefined}
+          onPrice={qIndex === 0 ? changePrice : undefined}
+          interpretation={interpretation}
+          itemNoun={item}
+          onEditInterpretation={editReading}
           modeSwitch={
             qIndex === 0 ? <ModeSwitch current={routeLabel} onPick={pickMode} /> : undefined
           }
@@ -712,6 +1035,7 @@ function PausaApp() {
           onInvest={() => setStep("invest")}
           onDeeper={result.deep ? undefined : () => void startDeep()}
           notice={limitMessage}
+          onFeedback={sendVerdictFeedback}
         />
       )}
 
@@ -1194,6 +1518,179 @@ function PriceField({ price, onPrice }: { price: string; onPrice: (value: string
   );
 }
 
+function GotItLine({
+  line,
+  item,
+  onEdit,
+}: {
+  line: string;
+  item: string;
+  onEdit: (next: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(item);
+  if (editing) {
+    return (
+      <form
+        className="mb-4 space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const next = draft.trim();
+          if (next) onEdit(next);
+          setEditing(false);
+        }}
+      >
+        <input
+          value={draft}
+          maxLength={200}
+          onChange={(event) => setDraft(event.target.value)}
+          aria-label="What is it?"
+          className="w-full rounded-[16px] bg-white border border-border px-5 py-4 text-base text-foreground outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10"
+        />
+        <button
+          type="submit"
+          className="min-h-10 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground"
+        >
+          Update questions
+        </button>
+      </form>
+    );
+  }
+  return (
+    <p className="mb-4 text-sm font-light leading-relaxed text-foreground">
+      Got it: {line}
+      <span className="text-border"> · </span>
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(item);
+          setEditing(true);
+        }}
+        className="inline-flex min-h-10 items-center underline underline-offset-4"
+      >
+        Edit
+      </button>
+    </p>
+  );
+}
+
+function InterpretScreen({
+  item,
+  ambiguity,
+  onChoose,
+  onBack,
+}: {
+  item: string;
+  ambiguity: Ambiguity;
+  onChoose: (choice: ReadingChoice) => void;
+  onBack: () => void;
+}) {
+  return (
+    <main className="flex-1 flex flex-col fade-up">
+      <div className="flex items-center mb-10">
+        <button
+          onClick={onBack}
+          className="h-9 w-9 rounded-full bg-white border border-border flex items-center justify-center text-muted-foreground hover:text-foreground"
+          aria-label="Back"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+      </div>
+      <p className="text-[11px] tracking-label text-muted-foreground mb-4">One quick check</p>
+      <h2 className="text-3xl leading-snug mb-3 font-regular text-foreground">
+        {ambiguity.question}
+      </h2>
+      <p className="text-base font-light text-muted-foreground mb-10">{item}</p>
+      <div className="space-y-3 mt-auto">
+        {ambiguity.choices.map((choice) => (
+          <button
+            key={choice.id}
+            type="button"
+            onClick={() => onChoose(choice)}
+            className="w-full min-h-12 rounded-[16px] bg-white border border-border px-5 py-[18px] text-center text-base font-medium text-foreground active:scale-[0.99] transition"
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+function WasThisRight({ onSend }: { onSend: (right: boolean, text: string | null) => void }) {
+  const [choice, setChoice] = useState<"up" | "down" | null>(null);
+  const [text, setText] = useState("");
+  const [noted, setNoted] = useState(false);
+  if (noted) {
+    return <p className="mb-6 text-sm font-light text-foreground">Thanks, that helps.</p>;
+  }
+  return (
+    <div className="mb-6">
+      <p className="text-sm font-light text-foreground mb-3">Was this right?</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          aria-label="Yes, this was right"
+          onClick={() => {
+            setChoice("up");
+            setNoted(true);
+            onSend(true, null);
+          }}
+          className={cn(
+            "inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-white px-4 text-sm",
+            choice === "up" && "border-primary",
+          )}
+        >
+          <ThumbsUp className="h-4 w-4" />
+          Yes
+        </button>
+        <button
+          type="button"
+          aria-label="No, this was wrong"
+          onClick={() => {
+            setChoice("down");
+            onSend(false, null);
+          }}
+          className={cn(
+            "inline-flex min-h-10 items-center gap-2 rounded-full border border-border bg-white px-4 text-sm",
+            choice === "down" && "border-primary",
+          )}
+        >
+          <ThumbsDown className="h-4 w-4" />
+          No
+        </button>
+      </div>
+      {choice === "down" ? (
+        <form
+          className="mt-3 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setNoted(true);
+            onSend(false, text.trim() || null);
+          }}
+        >
+          <textarea
+            value={text}
+            maxLength={300}
+            rows={3}
+            onChange={(event) => setText(event.target.value)}
+            placeholder="What did we get wrong?"
+            aria-label="What did we get wrong?"
+            className="w-full rounded-[16px] bg-white border border-border px-4 py-3 text-sm font-light text-foreground outline-none focus:border-primary/60"
+          />
+          <p className="text-xs font-light text-muted-foreground">{text.length}/300</p>
+          <button
+            type="submit"
+            className="min-h-10 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground"
+          >
+            Send
+          </button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
 /* ---------------- Questions ---------------- */
 
 const answerStyles: Record<number, string> = {
@@ -1211,6 +1708,9 @@ function QuestionScreen({
   deep = false,
   price,
   onPrice,
+  interpretation,
+  itemNoun,
+  onEditInterpretation,
   modeSwitch,
 }: {
   index: number;
@@ -1221,6 +1721,9 @@ function QuestionScreen({
   deep?: boolean;
   price?: string;
   onPrice?: (value: string) => void;
+  interpretation?: string | null;
+  itemNoun?: string;
+  onEditInterpretation?: (next: string) => void;
   modeSwitch?: React.ReactNode;
 }) {
   return (
@@ -1254,6 +1757,9 @@ function QuestionScreen({
         </p>
 
         <h2 className="text-3xl leading-snug mb-8 font-regular text-foreground">{prompt}</h2>
+        {interpretation && onEditInterpretation ? (
+          <GotItLine line={interpretation} item={itemNoun ?? ""} onEdit={onEditInterpretation} />
+        ) : null}
         {onPrice ? <PriceField price={price ?? ""} onPrice={onPrice} /> : null}
         {modeSwitch}
 
@@ -1351,6 +1857,7 @@ function ResultScreen({
   onInvest,
   onDeeper,
   notice,
+  onFeedback,
 }: {
   item: string;
   price?: number;
@@ -1363,6 +1870,7 @@ function ResultScreen({
   onInvest: () => void;
   onDeeper?: () => void;
   notice?: string | null;
+  onFeedback?: (right: boolean, text: string | null) => void;
 }) {
   const meta = decisionMeta[decision];
   const cpu = price && estUses ? price / estUses : null;
@@ -1416,6 +1924,8 @@ function ResultScreen({
           {notice}
         </p>
       ) : null}
+
+      {onFeedback ? <WasThisRight onSend={onFeedback} /> : null}
 
       <div className="mt-auto space-y-3">
         <button
@@ -1608,12 +2118,14 @@ function EssentialResultScreen({
   onMarkNeeded,
   onPausa,
   onReset,
+  onFeedback,
 }: {
   item: string;
   price?: number;
   onMarkNeeded: () => void;
   onPausa: () => void;
   onReset: () => void;
+  onFeedback?: (right: boolean, text: string | null) => void;
 }) {
   return (
     <main className="flex-1 flex flex-col fade-up">
@@ -1632,6 +2144,8 @@ function EssentialResultScreen({
           reasonable to buy. Keep it practical and avoid upgrading just because it&rsquo;s on sale.
         </p>
       </div>
+
+      {onFeedback ? <WasThisRight onSend={onFeedback} /> : null}
 
       <div className="mt-auto space-y-3">
         <button
