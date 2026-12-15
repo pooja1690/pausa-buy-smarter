@@ -306,6 +306,16 @@ export function settleRoute(result: RouteResult, round: 1 | 2): RouteResult {
   return result;
 }
 
+export function routeModelAccepted(raw: string): boolean {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return false;
+  try {
+    return routeResultSchema.safeParse(JSON.parse(match[0])).success;
+  } catch {
+    return false;
+  }
+}
+
 export function parseRouteModelOutput(
   raw: string,
   prompt: string,

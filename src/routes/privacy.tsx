@@ -1,5 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useEffect, useRef } from "react";
 import { ArrowLeft } from "lucide-react";
+import { analyticsSource } from "@/lib/analytics";
+import { trackAnalytics } from "@/lib/analytics.functions";
 
 // No public email is listed on the site or in this repo.
 // Swap this for a mailto: link when one should be published.
@@ -20,6 +24,14 @@ export const Route = createFileRoute("/privacy")({
 });
 
 function PrivacyPage() {
+  const track = useServerFn(trackAnalytics);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void track({ data: { name: "privacy_open", source: analyticsSource() } }).catch(() => {});
+  }, [track]);
+
   return (
     <div className="pausa-screen">
       <header className="flex items-center gap-3 pb-8">
@@ -84,18 +96,20 @@ function PrivacyPage() {
         <section className="space-y-2">
           <h2 className="text-base font-semibold">What we count</h2>
           <p className="text-sm font-light leading-relaxed">
-            We count three things: a check started, a verdict was shown, and a result was shared.
-            Sharing is not in the app yet. The count is ready for when it is.
+            We count how a check moves along, not what you typed. That includes the kind of request,
+            whether a price was already there, Buy, Wait, or Skip, which question you reached,
+            whether you left early, whether you said the verdict was right, and whether you opened
+            history or this page.
           </p>
           <p className="text-sm font-light leading-relaxed">
-            The verdict count includes only Buy, Wait, or Skip, and whether it came from a quick
-            check, a deeper check, or an everyday essential. It does not include the words you
-            typed, the price, or your answers.
+            We do not send the words you typed, your answers, or what you wrote when something was
+            wrong. Taps on the examples send only the example we wrote. Sharing a result is counted
+            when that button exists. It is not in the app yet.
           </p>
           <p className="text-sm font-light leading-relaxed">
-            Those counts are written to the server log. If a privacy-friendly counter called Umami
-            is connected, the same counts are sent there too. We do not sell data, and we do not use
-            advertising cookies.
+            Those counts are written to the server log. On the live site, askpausa.com, the same
+            counts go to Umami, a privacy-friendly counter. A preview or your own computer does not
+            send them. We do not sell data, and we do not use advertising cookies.
           </p>
         </section>
 

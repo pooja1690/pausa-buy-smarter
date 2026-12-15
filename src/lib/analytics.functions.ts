@@ -1,45 +1,60 @@
 import { createServerFn } from "@tanstack/react-start";
 import { analyticsEventSchema, type AnalyticsEvent } from "./analytics-events";
+import { UMAMI_SCRIPT_SRC, shouldReportToUmami, umamiWebsiteId } from "./umami";
 
 const SITE_HOSTNAME = "askpausa.com";
 const UMAMI_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-function logEvent(event: AnalyticsEvent) {
-  const line: Record<string, string> = {
-    source: "pausa.analytics",
-    event: event.name,
-    at: new Date().toISOString(),
-  };
-  if (event.name === "verdict_started" && event.label) line.label = event.label;
-  if (event.name === "example_chip_tap") line.text = event.text;
-  if (event.name === "verdict_completed") {
-    line.outcome = event.outcome;
-    line.kind = event.kind;
-    if (event.label) line.label = event.label;
+function eventFields(event: AnalyticsEvent): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(event)) {
+    if (key === "name" || value == null) continue;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      fields[key] = String(value);
+    }
   }
-  console.info(JSON.stringify(line));
+  return fields;
 }
 
-function umamiEndpoint(): { url: string; websiteId: string } | null {
-  const websiteId = process.env.UMAMI_WEBSITE_ID?.trim();
-  if (!websiteId) return null;
+function logEvent(event: AnalyticsEvent) {
+  console.info(
+    JSON.stringify({
+      source: "pausa.analytics",
+      event: event.name,
+      at: new Date().toISOString(),
+      ...eventFields(event),
+    }),
+  );
+}
+
+async function requestHostname(): Promise<string> {
+  const { getRequestHeader } = await import("@tanstack/react-start/server");
+  const forwarded = getRequestHeader("x-forwarded-host");
+  const host = getRequestHeader("host");
+  return (forwarded || host || "").split(",")[0].trim();
+}
+
+function umamiEndpoint(): { url: string; websiteId: string } {
+  const websiteId = umamiWebsiteId(process.env.UMAMI_WEBSITE_ID);
   const host = (process.env.UMAMI_HOST?.trim() || "https://gateway.umami.is").replace(/\/+$/, "");
   return { url: `${host}/api/send`, websiteId };
 }
 
-async function sendUmami(event: AnalyticsEvent) {
-  const endpoint = umamiEndpoint();
-  if (!endpoint) return;
+async function umamiAllowed(): Promise<boolean> {
+  try {
+    return shouldReportToUmami(await requestHostname(), process.env.ANALYTICS_IN_PREVIEW);
+  } catch {
+    return false;
+  }
+}
 
-  const data =
-    event.name === "verdict_completed"
-      ? { outcome: event.outcome, kind: event.kind, ...(event.label ? { label: event.label } : {}) }
-      : event.name === "verdict_started" && event.label
-        ? { label: event.label }
-        : event.name === "example_chip_tap"
-          ? { text: event.text }
-          : undefined;
+async function sendUmami(event: AnalyticsEvent) {
+  if (!(await umamiAllowed())) return;
+  const endpoint = umamiEndpoint();
+
+  const fields = eventFields(event);
+  const data = Object.keys(fields).length > 0 ? fields : undefined;
 
   try {
     const res = await fetch(endpoint.url, {
@@ -75,17 +90,30 @@ async function sendUmami(event: AnalyticsEvent) {
   }
 }
 
+export async function emitAnalytics(event: AnalyticsEvent): Promise<void> {
+  try {
+    const { enforceLimit } = await import("./rate-limit.server");
+    const limit = await enforceLimit("analytics");
+    if (!limit.ok) return;
+    logEvent(event);
+    await sendUmami(event);
+  } catch {
+    console.error(JSON.stringify({ source: "pausa.analytics", error: "track_failed" }));
+  }
+}
+
+export const umamiClientConfig = createServerFn({ method: "GET" }).handler(async () => {
+  const load = await umamiAllowed();
+  return {
+    load,
+    websiteId: umamiWebsiteId(process.env.UMAMI_WEBSITE_ID),
+    scriptSrc: UMAMI_SCRIPT_SRC,
+  };
+});
+
 export const trackAnalytics = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => analyticsEventSchema.parse(data))
   .handler(async ({ data }) => {
-    try {
-      const { enforceLimit } = await import("./rate-limit.server");
-      const limit = await enforceLimit("analytics");
-      if (!limit.ok) return { ok: true as const };
-      logEvent(data);
-      await sendUmami(data);
-    } catch {
-      console.error(JSON.stringify({ source: "pausa.analytics", error: "track_failed" }));
-    }
+    await emitAnalytics(data);
     return { ok: true as const };
   });

@@ -31,6 +31,7 @@ import {
 } from "@/lib/ai.functions";
 import { saveDecision, saveDecisionFeedback } from "@/lib/decision-log.server";
 import { trackAnalytics } from "@/lib/analytics.functions";
+import { rememberAnalyticsSource } from "@/lib/analytics";
 import type { AnalyticsEvent } from "@/lib/analytics-events";
 import { isRateLimited } from "@/lib/rate-limit";
 import {
@@ -156,9 +157,63 @@ function PausaApp() {
   const promptRef = useRef("");
   const readingRef = useRef({ interpretation: null as string | null, edited: false });
   const labelRef = useRef<"quick" | "standard">("standard");
+  const startedAtRef = useRef(0);
+  const priceEditSent = useRef(false);
+  const quizRef = useRef({ live: false, index: 0, total: 0, sent: false });
 
   function record(event: AnalyticsEvent) {
-    void track({ data: event }).catch(() => {});
+    void track({ data: { ...event, source: event.source ?? sourceRef.current } }).catch(() => {});
+  }
+
+  function secondsSinceStart(): number {
+    if (!startedAtRef.current) return 0;
+    return Math.min(86_400, Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)));
+  }
+
+  function noteFrontDoor(category: RouteLabel, hasPrice: boolean) {
+    startedAtRef.current = Date.now();
+    priceEditSent.current = false;
+    record({
+      name: "front_door_submit",
+      category,
+      has_price: hasPrice,
+      from_example_chip: fromChipRef.current,
+    });
+  }
+
+  function priceKnown(routedPrice?: number | null): boolean {
+    if (routedPrice != null && routedPrice > 0) return true;
+    return price.trim() !== "" && Number(price) > 0;
+  }
+
+  function armQuiz(index: number, total: number) {
+    quizRef.current = { live: true, index, total, sent: false };
+  }
+
+  function disarmQuiz() {
+    quizRef.current.live = false;
+  }
+
+  function abandonQuiz() {
+    const quiz = quizRef.current;
+    if (!quiz.live || quiz.sent || quiz.total < 1) return;
+    quiz.sent = true;
+    quiz.live = false;
+    record({ name: "questions_abandoned", last_index: quiz.index, total: quiz.total });
+  }
+
+  function changePrice(value: string) {
+    if (!priceEditSent.current && value !== price) {
+      priceEditSent.current = true;
+      record({ name: "price_edit" });
+    }
+    setPrice(value);
+  }
+
+  function showLimited(message: string, next: Step) {
+    record({ name: "rate_limited_shown" });
+    setLimitMessage(message);
+    setStep(next);
   }
 
   const navigate = useNavigate();
@@ -172,6 +227,7 @@ function PausaApp() {
     const qEmbed = params.get("embed") === "1";
     const qAutostart = params.get("autostart") === "1";
     if (qEmbed || qAutostart || params.get("utm_source") === "ext") sourceRef.current = "extension";
+    rememberAnalyticsSource(sourceRef.current);
     let nextItem = "";
     let nextPrice = "";
     if (qItem) {
@@ -201,6 +257,25 @@ function PausaApp() {
         autostartRef.current?.(nextItem, nextPrice);
       }, 0);
     }
+  }, []);
+
+  const abandonRef = useRef(abandonQuiz);
+  abandonRef.current = abandonQuiz;
+
+  useEffect(() => {
+    function leave() {
+      abandonRef.current();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") leave();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
   }, []);
 
   // Ref so autostart can call the latest startFlow without dep loops
@@ -242,7 +317,9 @@ function PausaApp() {
     return stubs[flag] ?? null;
   }
 
-  function showSafety(kind: "blocked" | "self_harm") {
+  function showSafety(kind: "blocked" | "self_harm", frontDoor = false) {
+    if (frontDoor) noteFrontDoor(kind, priceKnown());
+    record({ name: kind === "self_harm" ? "self_harm_shown" : "blocked_shown" });
     record({ name: "verdict_started", label: kind === "self_harm" ? "self_harm" : "blocked" });
     setStep(kind === "self_harm" ? "support" : "blocked");
   }
@@ -256,6 +333,14 @@ function PausaApp() {
       kind: "essential",
       label: "routine_essential",
     });
+    record({
+      name: "verdict_shown",
+      verdict: "BUY",
+      category: "routine_essential",
+      question_count: 0,
+      seconds_to_verdict: secondsSinceStart(),
+    });
+    disarmQuiz();
     const id = crypto.randomUUID();
     setLogId(id);
     remember({
@@ -271,12 +356,14 @@ function PausaApp() {
   }
 
   function applyRoute(result: RouteResult, round: 1 | 2) {
+    if (round === 1) noteFrontDoor(result.label, priceKnown(result.price));
     if (result.label === "blocked" || result.label === "self_harm") {
       showSafety(result.label);
       return;
     }
     if (result.label === "out_of_scope") {
       setRouteLabel("out_of_scope");
+      record({ name: "out_of_scope_shown" });
       record({ name: "verdict_started", label: "out_of_scope" });
       setStep("out-of-scope");
       return;
@@ -288,6 +375,7 @@ function PausaApp() {
     }
     const unclear = result.label === "needs_more_detail" || result.clarifyingQuestion != null;
     if (unclear && round === 1) {
+      record({ name: "needs_more_detail_shown" });
       setClarifyQuestion(result.clarifyingQuestion || "What are you thinking of paying for?");
       setClarifyAnswer("");
       setStep("clarify");
@@ -316,6 +404,10 @@ function PausaApp() {
       return;
     }
     if (result.ambiguity) {
+      const kind = result.ambiguity.choices[0].kind;
+      if (kind !== "plain" && kind !== "real") {
+        record({ name: "ambiguity_shown", category: kind });
+      }
       setStep("interpret");
       return;
     }
@@ -328,6 +420,7 @@ function PausaApp() {
   }
 
   function chooseReading(choice: ReadingChoice) {
+    record({ name: "ambiguity_choice", choice_index: choice.id === "real" ? 1 : 0 });
     const line = interpretationLine(choice.item, currentPrice(), choice.note);
     readingRef.current = { interpretation: line, edited: false };
     setInterpretation(line);
@@ -339,6 +432,7 @@ function PausaApp() {
   function editReading(next: string) {
     const noun = next.trim().slice(0, 200);
     if (!noun) return;
+    record({ name: "interpretation_edit" });
     readingRef.current = { ...readingRef.current, edited: true };
     setItem(noun);
     const again = detectAmbiguity(noun);
@@ -403,6 +497,10 @@ function PausaApp() {
   }
 
   function sendVerdictFeedback(right: boolean, text: string | null) {
+    const verdict = result?.decision ?? "BUY";
+    if (right) record({ name: "feedback_yes", verdict });
+    else if (text?.trim()) record({ name: "feedback_text_submitted", verdict });
+    else record({ name: "feedback_no", verdict });
     if (!logId) return;
     void saveFeedback({
       data: { id: logId, anonId: anonId(), right, text },
@@ -444,17 +542,16 @@ function PausaApp() {
         },
       });
       if (isRateLimited(routed)) {
-        setLimitMessage(routed.message);
-        setStep(round === 2 ? "clarify" : "entry");
+        showLimited(routed.message, round === 2 ? "clarify" : "entry");
         return;
       }
       if (isSafetyStop(routed)) {
-        showSafety(routed.safety);
+        showSafety(routed.safety, round === 1);
         return;
       }
       applyRoute(routed, round);
     } catch {
-      if (localHit) showSafety(localHit);
+      if (localHit) showSafety(localHit, round === 1);
       else applyRoute(fallbackRoute(trimmed, priceHint), round);
     } finally {
       setValidating(false);
@@ -492,17 +589,17 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("entry");
+        showLimited(r.message, "entry");
         return;
       }
       if (r.questions?.length === QUICK_COUNT) qs = questionsForReading(kind, r.questions);
     } catch {
-      /* keep fallback */
+      /* keep fallback; the server already counted ai_fallback */
     }
     if (trimmed) setItem(trimmed);
     record({ name: "verdict_started", label });
     setQuestions(qs);
+    armQuiz(0, qs.length);
     setStep("questions");
   }
 
@@ -540,6 +637,7 @@ function PausaApp() {
   }
 
   async function finalizeQuick(allAnswers: Choice[]) {
+    disarmQuiz();
     setStep("loading");
     const { decision, score } = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
@@ -554,8 +652,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("quick-paused");
+        showLimited(r.message, "quick-paused");
         return;
       }
       if (r.explanation) explanation = r.explanation;
@@ -595,13 +692,22 @@ function PausaApp() {
       kind: "questions",
       label: routeLabel ?? "standard",
     });
+    record({
+      name: "verdict_shown",
+      verdict: decision,
+      category: routeLabel ?? "standard",
+      question_count: questions.length,
+      seconds_to_verdict: secondsSinceStart(),
+    });
     setStep("result");
   }
 
   async function answer(choice: Choice) {
+    record({ name: "question_answered", index: qIndex, total: questions.length });
     const next = [...answers, choice];
     setAnswers(next);
     if (next.length < questions.length) {
+      quizRef.current.index = qIndex + 1;
       setQIndex(qIndex + 1);
       return;
     }
@@ -625,8 +731,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(res)) {
-        setLimitMessage(res.message);
-        setStep("result");
+        showLimited(res.message, "result");
         return;
       }
       if (res.questions?.length === remaining) dq = res.questions;
@@ -635,16 +740,19 @@ function PausaApp() {
     }
     setLimitMessage(null);
     setDeepQuestions(dq);
+    armQuiz(0, dq.length);
     setStep("deep-questions");
   }
 
   async function startDeep() {
     if (!result) return;
+    record({ name: "go_deeper_tap" });
     await startDeepWith(result);
   }
 
   async function finishDeep(nextDeep: Choice[]) {
     if (!result) return;
+    disarmQuiz();
     setStep("deep-loading");
     const allAnswers = [...answers, ...nextDeep];
     const allQuestions = [...questions, ...deepQuestions];
@@ -661,8 +769,7 @@ function PausaApp() {
         return;
       }
       if (isRateLimited(r)) {
-        setLimitMessage(r.message);
-        setStep("deep-paused");
+        showLimited(r.message, "deep-paused");
         return;
       }
       if (r.explanation) explanation = r.explanation;
@@ -689,13 +796,20 @@ function PausaApp() {
       kind: "deep",
       label: routeLabel ?? "standard",
     });
+    record({
+      name: "deeper_verdict_shown",
+      verdict: decision,
+      changed: decision !== result.decision,
+    });
     setStep("result");
   }
 
   async function answerDeep(choice: Choice) {
+    record({ name: "question_answered", index: deepIndex, total: deepQuestions.length });
     const next = [...deepAnswers, choice];
     setDeepAnswers(next);
     if (next.length < deepQuestions.length) {
+      quizRef.current.index = deepIndex + 1;
       setDeepIndex(deepIndex + 1);
       return;
     }
@@ -725,22 +839,32 @@ function PausaApp() {
     setLogId(null);
     readingRef.current = { interpretation: null, edited: false };
     fromChipRef.current = false;
+    startedAtRef.current = 0;
+    priceEditSent.current = false;
+    abandonQuiz();
   }
 
   function goBack() {
     if (qIndex === 0) {
-      setStep(ambiguity ? "interpret" : "entry");
+      if (ambiguity) setStep("interpret");
+      else {
+        abandonQuiz();
+        setStep("entry");
+      }
       return;
     }
+    quizRef.current.index = qIndex - 1;
     setAnswers(answers.slice(0, -1));
     setQIndex(qIndex - 1);
   }
 
   function goBackDeep() {
     if (deepIndex === 0) {
+      disarmQuiz();
       setStep("result");
       return;
     }
+    quizRef.current.index = deepIndex - 1;
     setDeepAnswers(deepAnswers.slice(0, -1));
     setDeepIndex(deepIndex - 1);
   }
@@ -862,7 +986,7 @@ function PausaApp() {
           onAnswer={answer}
           onBack={goBack}
           price={qIndex === 0 ? price : undefined}
-          onPrice={qIndex === 0 ? setPrice : undefined}
+          onPrice={qIndex === 0 ? changePrice : undefined}
           interpretation={interpretation}
           itemNoun={item}
           onEditInterpretation={editReading}

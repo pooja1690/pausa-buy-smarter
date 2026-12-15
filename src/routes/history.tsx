@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Inbox } from "lucide-react";
 import { PrivacyLink } from "@/components/privacy-link";
+import { analyticsSource } from "@/lib/analytics";
+import { trackAnalytics } from "@/lib/analytics.functions";
 import { cn } from "@/lib/utils";
 import { loadHistory, updateRecord, type DecisionRecord } from "@/lib/pausa";
 
@@ -23,10 +26,15 @@ const pillClass: Record<DecisionRecord["decision"], string> = {
 
 function HistoryPage() {
   const [records, setRecords] = useState<DecisionRecord[]>([]);
+  const track = useServerFn(trackAnalytics);
+  const opened = useRef(false);
 
   useEffect(() => {
     setRecords(loadHistory());
-  }, []);
+    if (opened.current) return;
+    opened.current = true;
+    void track({ data: { name: "history_open", source: analyticsSource() } }).catch(() => {});
+  }, [track]);
 
   function setBought(id: string, value: boolean) {
     updateRecord(id, { boughtAnyway: value });
@@ -37,9 +45,7 @@ function HistoryPage() {
     .filter((r) => r.decision !== "BUY" && r.boughtAnyway === false && r.price)
     .reduce((s, r) => s + (r.price ?? 0), 0);
 
-  const avoided = records.filter(
-    (r) => r.decision !== "BUY" && r.boughtAnyway === false,
-  ).length;
+  const avoided = records.filter((r) => r.decision !== "BUY" && r.boughtAnyway === false).length;
 
   return (
     <div className="pausa-screen">
@@ -66,13 +72,20 @@ function HistoryPage() {
       ) : (
         <ul className="space-y-3 pb-8">
           {records.map((r) => (
-            <li
-              key={r.id}
-              className="rounded-[16px] bg-white border border-border p-5 fade-up"
-            >
+            <li key={r.id} className="rounded-[16px] bg-white border border-border p-5 fade-up">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium truncate text-foreground">{r.item}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void track({
+                        data: { name: "history_item_open", source: analyticsSource() },
+                      }).catch(() => {});
+                    }}
+                    className="font-medium truncate text-left text-foreground"
+                  >
+                    {r.item}
+                  </button>
                   <p className="text-xs font-light text-muted-foreground mt-1">
                     {new Date(r.createdAt).toLocaleDateString(undefined, {
                       month: "short",
@@ -118,9 +131,7 @@ function HistoryPage() {
                     </div>
                   ) : (
                     <p className="text-xs font-light text-muted-foreground">
-                      {r.boughtAnyway
-                        ? "You bought it anyway."
-                        : "You stuck with the pause."}
+                      {r.boughtAnyway ? "You bought it anyway." : "You stuck with the pause."}
                     </p>
                   )}
                 </div>

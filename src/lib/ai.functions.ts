@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
+import { emitAnalytics } from "./analytics.functions";
 import {
   DEFAULT_CLARIFYING_QUESTION,
   applyReading,
@@ -9,6 +10,7 @@ import {
   localClassify,
   localSafety,
   parseRouteModelOutput,
+  routeModelAccepted,
   shortItem,
   type RouteResult,
   type SafetyStop,
@@ -33,6 +35,28 @@ function refuseUnsafe(text: string): SafetyStop | null {
 
 function logAiFailure(stage: string, reason: string, extra?: Record<string, string | number>) {
   console.error(JSON.stringify({ source: "pausa.ai", stage, reason, ...extra }));
+}
+
+function noteAiFallback(
+  stage: string,
+  reason: "timeout" | "error" | "rate_limited" | "missing_key",
+) {
+  const step =
+    stage === "questions" || stage === "deep_questions"
+      ? "questions"
+      : stage === "explanation" || stage === "deep_explanation"
+        ? "explanation"
+        : stage === "route"
+          ? "router"
+          : null;
+  if (!step) return;
+  void emitAnalytics({ name: "ai_fallback", step, reason });
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = (error as { name?: string }).name;
+  return name === "TimeoutError" || name === "AbortError";
 }
 
 function anthropicFailureReason(status: number, body: string): string {
@@ -63,43 +87,53 @@ async function callClaude(
 ): Promise<string | RateLimited> {
   if (systemPrompt.length > MAX_PROMPT_CHARS || userPrompt.length > MAX_PROMPT_CHARS) {
     logAiFailure(stage, "input_too_large");
+    noteAiFallback(stage, "error");
     throw new Error("INPUT_TOO_LARGE");
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     logAiFailure(stage, "missing_api_key");
+    noteAiFallback(stage, "missing_key");
     throw new Error("ANTHROPIC_API_KEY is not configured");
   }
 
   const { enforceLimit } = await import("./rate-limit.server");
   const limit = await enforceLimit("ai");
   if (!limit.ok) {
+    noteAiFallback(stage, "rate_limited");
     return { rateLimited: true, message: rateLimitMessage(limit.retryAfterSeconds) };
   }
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: anthropicModel(),
-      max_tokens: maxTokens,
-      system: systemPrompt,
-      messages: [{ role: "user", content: userPrompt }],
-      // Sonnet 5.5 thinks before it answers unless told not to, and those
-      // tokens count toward max_tokens. These calls only need a short answer.
-      thinking: { type: "between_tools" },
-      output_config: { effort: "low" },
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: anthropicModel(),
+        max_tokens: maxTokens,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        // Sonnet 5.5 thinks before it answers unless told not to, and those
+        // tokens count toward max_tokens. These calls only need a short answer.
+        thinking: { type: "between_tools" },
+        output_config: { effort: "low" },
+      }),
+    });
+  } catch (error) {
+    noteAiFallback(stage, isTimeoutError(error) ? "timeout" : "error");
+    throw error;
+  }
 
   if (!res.ok) {
     const txt = await res.text();
     logAiFailure(stage, anthropicFailureReason(res.status, txt), { status: res.status });
+    noteAiFallback(stage, "error");
     throw new Error(`Anthropic API error: ${res.status}`);
   }
   const data = (await res.json()) as {
@@ -267,6 +301,7 @@ Rules:
       parsed = extractJsonArray(raw);
     } catch {
       logAiFailure("questions", "unparseable");
+      noteAiFallback("questions", "error");
       throw new Error("Failed to parse questions");
     }
     let arr: string[];
@@ -274,6 +309,7 @@ Rules:
       arr = z.array(z.string().min(3).max(160)).length(count).parse(parsed);
     } catch {
       logAiFailure("questions", "unparseable");
+      noteAiFallback("questions", "error");
       throw new Error("Failed to parse questions");
     }
     return {
@@ -314,6 +350,7 @@ Rules:
       parsed = extractJsonArray(raw);
     } catch {
       logAiFailure("deep_questions", "unparseable");
+      noteAiFallback("deep_questions", "error");
       throw new Error("Failed to parse deep questions");
     }
     let arr: string[];
@@ -321,6 +358,7 @@ Rules:
       arr = z.array(z.string().min(3).max(180)).length(count).parse(parsed);
     } catch {
       logAiFailure("deep_questions", "unparseable");
+      noteAiFallback("deep_questions", "error");
       throw new Error("Failed to parse deep questions");
     }
     return { questions: arr.map((q) => q.replace(/^["']|["']$/g, "").trim()) };
@@ -460,5 +498,6 @@ export const routePrompt = createServerFn({ method: "POST" })
       : `Request: ${data.prompt}\nReturn the JSON object now.`;
     const raw = await callClaude(ROUTER_SYSTEM, userPrompt, 220, "route");
     if (isRateLimited(raw)) return raw;
+    if (!routeModelAccepted(raw)) noteAiFallback("route", "error");
     return parseRouteModelOutput(raw, combined, priceHint, round);
   });
