@@ -59,8 +59,25 @@ function PrivacyPage() {
           <h2 className="text-base font-semibold">Your history</h2>
           <p className="text-sm font-light leading-relaxed">
             Decisions you keep are stored in this browser only. There is no account and no login.
-            PAUSA does not keep a copy of your history on a server. Clearing this site&rsquo;s data
-            in your browser removes that history.
+            Clearing this site&rsquo;s data in your browser removes that history. That on-device
+            history works the same as before.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">A short note we keep</h2>
+          <p className="text-sm font-light leading-relaxed">
+            When you get a verdict, we also keep a note so we can see what people asked and whether
+            the answer was right. The note has the words you typed, the price, the questions and
+            answers, the verdict, and any &ldquo;was this right?&rdquo; feedback.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            It also has a random ID that stays in this browser. That ID is not your name, email, or
+            account. We do not keep your name, email, location, or the network address with the
+            note. The note says only whether it came from the website or the extension.
+          </p>
+          <p className="text-sm font-light leading-relaxed">
+            Notes are deleted after 30 days. They are not sold, and they are not used for ads.
           </p>
         </section>
 

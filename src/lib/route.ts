@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { detectAmbiguity, interpretationLine, type Ambiguity } from "./interpret.ts";
 
 export const ROUTE_LABELS = [
   "blocked",
@@ -20,6 +21,8 @@ export type RouteResult = {
   item: string;
   price: number | null;
   clarifyingQuestion: string | null;
+  interpretation: string | null;
+  ambiguity: Ambiguity | null;
 };
 
 export type SafetyStop = { safety: "blocked" | "self_harm" };
@@ -229,14 +232,57 @@ export function localClassify(input: string, priceNum?: number): LocalClass {
 
 export const DEFAULT_CLARIFYING_QUESTION = "What are you thinking of paying for?";
 
+function sharesWord(prompt: string, item: string): boolean {
+  const words = item.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const hay = prompt.toLowerCase();
+  return words.some((word) => word.length > 2 && hay.includes(word));
+}
+
+export function applyReading(result: RouteResult, prompt: string): RouteResult {
+  const quiet = {
+    ...result,
+    interpretation: null,
+    ambiguity: null,
+  };
+  if (
+    result.label === "blocked" ||
+    result.label === "self_harm" ||
+    result.label === "out_of_scope" ||
+    result.label === "invalid" ||
+    result.label === "needs_more_detail" ||
+    result.clarifyingQuestion
+  ) {
+    return quiet;
+  }
+  const ambiguity = detectAmbiguity(prompt);
+  if (ambiguity) {
+    const item = shortItem(prompt).slice(0, 200) || result.item;
+    return { ...result, item, interpretation: null, ambiguity };
+  }
+  const modelItem = result.item.trim();
+  const noun =
+    modelItem && sharesWord(prompt, modelItem) ? modelItem.slice(0, 200) : shortItem(prompt);
+  return {
+    ...result,
+    item: noun || result.item,
+    interpretation: interpretationLine(noun || result.item, result.price, null),
+    ambiguity: null,
+  };
+}
+
 export function fallbackRoute(prompt: string, priceHint?: number): RouteResult {
   const price = priceHint ?? extractPrice(prompt);
-  return {
-    label: "standard",
-    item: shortItem(prompt),
-    price: price ?? null,
-    clarifyingQuestion: null,
-  };
+  return applyReading(
+    {
+      label: "standard",
+      item: shortItem(prompt),
+      price: price ?? null,
+      clarifyingQuestion: null,
+      interpretation: null,
+      ambiguity: null,
+    },
+    prompt,
+  );
 }
 
 export function settleRoute(result: RouteResult, round: 1 | 2): RouteResult {
@@ -274,7 +320,10 @@ export function parseRouteModelOutput(
     if (!parsed.success) return fallbackRoute(prompt, priceHint);
     const fromText = extractPrice(prompt);
     const price = fromText ?? priceHint ?? usableModelPrice(parsed.data.price, prompt) ?? null;
-    return settleRoute({ ...parsed.data, price }, round);
+    return applyReading(
+      settleRoute({ ...parsed.data, price, interpretation: null, ambiguity: null }, round),
+      prompt,
+    );
   } catch {
     return fallbackRoute(prompt, priceHint);
   }

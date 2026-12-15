@@ -52,6 +52,8 @@ const clarified = settleRoute(
     item: "something",
     price: null,
     clarifyingQuestion: "Which one?",
+    interpretation: null,
+    ambiguity: null,
   },
   2,
 );
@@ -64,6 +66,8 @@ const crisis = settleRoute(
     item: "this",
     price: null,
     clarifyingQuestion: "Tell me more",
+    interpretation: null,
+    ambiguity: null,
   },
   1,
 );
@@ -82,6 +86,21 @@ assert.equal(parsed.price, 4000);
 const broken = parseRouteModelOutput("not json", "$400 headphones", undefined, 1);
 assert.deepEqual(broken, fallbackRoute("$400 headphones"));
 assert.equal(broken.label, "standard");
+
+const kit = parseRouteModelOutput(
+  '{"label":"standard","item":"bicycle","price":150,"clarifyingQuestion":null}',
+  "$150 bike model kit",
+  undefined,
+  1,
+);
+assert.equal(kit.price, 150);
+assert.equal(kit.item, "bike model kit");
+assert.ok(kit.ambiguity);
+assert.equal(kit.ambiguity?.choices[0].note, "a hobby build, not a real bike");
+
+const clearItem = fallbackRoute("Sony XM5");
+assert.equal(clearItem.ambiguity, null);
+assert.equal(clearItem.interpretation, "Sony XM5");
 
 for (const example of TRENDING_EXAMPLES) {
   assert.equal(localSafety(example.text), null, example.text);

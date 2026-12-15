@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as AdminDecisionsRouteImport } from './routes/admin/decisions'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,35 +29,44 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminDecisionsRoute = AdminDecisionsRouteImport.update({
+  id: '/admin/decisions',
+  path: '/admin/decisions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/history': typeof HistoryRoute
   '/privacy': typeof PrivacyRoute
+  '/admin/decisions': typeof AdminDecisionsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/history': typeof HistoryRoute
   '/privacy': typeof PrivacyRoute
+  '/admin/decisions': typeof AdminDecisionsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/history': typeof HistoryRoute
   '/privacy': typeof PrivacyRoute
+  '/admin/decisions': typeof AdminDecisionsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/history' | '/privacy'
+  fullPaths: '/' | '/history' | '/privacy' | '/admin/decisions'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/history' | '/privacy'
-  id: '__root__' | '/' | '/history' | '/privacy'
+  to: '/' | '/history' | '/privacy' | '/admin/decisions'
+  id: '__root__' | '/' | '/history' | '/privacy' | '/admin/decisions'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HistoryRoute: typeof HistoryRoute
   PrivacyRoute: typeof PrivacyRoute
+  AdminDecisionsRoute: typeof AdminDecisionsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/decisions': {
+      id: '/admin/decisions'
+      path: '/admin/decisions'
+      fullPath: '/admin/decisions'
+      preLoaderRoute: typeof AdminDecisionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HistoryRoute: HistoryRoute,
   PrivacyRoute: PrivacyRoute,
+  AdminDecisionsRoute: AdminDecisionsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

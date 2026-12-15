@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
 import {
   DEFAULT_CLARIFYING_QUESTION,
+  applyReading,
   extractPrice,
   fallbackRoute,
   localClassify,
@@ -12,6 +13,7 @@ import {
   type RouteResult,
   type SafetyStop,
 } from "./route";
+import { questionsForReading, type ReadingKind } from "./interpret";
 
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 const ANTHROPIC_VERSION = "2026-10-21";
@@ -220,15 +222,30 @@ Output ONLY a single JSON object: {"label":"<one of the five>"}. No prose.`;
     return { label: "discretionary" as Label };
   });
 
+const readingKinds = ["kit", "lego", "toy", "accessory", "replica", "real", "plain"] as const;
+
 export const generateQuestions = createServerFn({ method: "POST" })
-  .inputValidator((d: { item: string; count?: number }) =>
-    z.object({ item: itemField, count: z.number().int().min(3).max(5).optional() }).parse(d),
+  .inputValidator(
+    (d: { item: string; count?: number; interpretation?: string | null; kind?: ReadingKind }) =>
+      z
+        .object({
+          item: itemField,
+          count: z.number().int().min(3).max(5).optional(),
+          interpretation: z.string().trim().max(300).nullable().optional(),
+          kind: z.enum(readingKinds).optional(),
+        })
+        .parse(d),
   )
   .handler(async ({ data }) => {
-    const stopped = refuseUnsafe(data.item);
+    const stopped = refuseUnsafe([data.item, data.interpretation ?? ""].join("\n"));
     if (stopped) return stopped;
     const count = data.count ?? 4;
-    const system = `You generate exactly ${count} short, calm, non-judgmental Yes/Maybe/No questions to help someone decide whether to buy a specific item. The questions MUST be highly tailored to the item — reference its actual use cases, context, and category. Avoid generic phrasing.
+    const kind = data.kind ?? "plain";
+    const careful =
+      kind === "plain" || kind === "real"
+        ? ""
+        : " The interpretation is the thing they would pay for. A model kit, Lego set, toy, case, or replica is that object. Do not ask about the real product it resembles, and do not ask about commuting, riding to work, or mileage.";
+    const system = `You generate exactly ${count} short, calm, non-judgmental Yes/Maybe/No questions to help someone decide whether to buy a specific item. The questions MUST be highly tailored to the item — reference its actual use cases, context, and category. Avoid generic phrasing.${careful}
 
 Rules:
 - Each question must be answerable with Yes / Maybe / No.
@@ -237,9 +254,10 @@ Rules:
 - Phrase so "Yes" is the positive (pro-buy) answer when possible. If "No" is the positive answer (e.g. "Do you already own something similar?"), that is fine.
 - Output ONLY a JSON array of ${count} strings. No prose, no keys, no markdown.`;
 
+    const reading = data.interpretation ? `\nInterpretation: ${data.interpretation}` : "";
     const raw = await callClaude(
       system,
-      `Item: ${data.item}\n\nReturn the JSON array now.`,
+      `Item: ${data.item}${reading}\n\nReturn the JSON array now.`,
       500,
       "questions",
     );
@@ -258,7 +276,12 @@ Rules:
       logAiFailure("questions", "unparseable");
       throw new Error("Failed to parse questions");
     }
-    return { questions: arr.map((q) => q.replace(/^["']|["']$/g, "").trim()) };
+    return {
+      questions: questionsForReading(
+        kind,
+        arr.map((q) => q.replace(/^["']|["']$/g, "").trim()),
+      ),
+    };
   });
 
 export const generateDeepQuestions = createServerFn({ method: "POST" })
@@ -277,7 +300,7 @@ export const generateDeepQuestions = createServerFn({ method: "POST" })
     const stopped = refuseUnsafe([data.item, ...data.signals].join("\n"));
     if (stopped) return stopped;
     const count = data.count ?? 3;
-    const system = `You generate ${count} deeper follow-up Yes/Maybe/No questions to pressure-test a buying decision. These must NOT repeat the earlier questions implied by the provided signals. Probe motivation, hidden costs, opportunity cost, or emotional drivers specific to the item.
+    const system = `You generate ${count} deeper follow-up Yes/Maybe/No questions to pressure-test a buying decision. These must NOT repeat the earlier questions implied by the provided signals. Probe motivation, hidden costs, opportunity cost, or emotional drivers specific to the item as named. A model kit, toy, Lego set, case, or replica is that object, not the real product it resembles.
 
 Rules:
 - Each question max 16 words, one sentence, answerable with Yes / Maybe / No.
@@ -354,7 +377,7 @@ label must be exactly one of:
 - "plan" — a future, large, or multi-part spend, such as a trip, a renovation, or a wedding.
 - "compare" — choosing between named options, such as one product versus another.
 
-item is a short phrase naming the purchase, with no price and no extra sentence.
+item is a short phrase naming what they would actually pay for, with no price and no extra sentence. A model kit, toy, Lego set, case, or replica is that object, not the real product it resembles.
 price is a number only when a price is stated, otherwise null.
 clarifyingQuestion is one short question only when label is "needs_more_detail", otherwise null.
 Do not give advice. Do not add any text outside the JSON object.`;
@@ -377,39 +400,59 @@ export const routePrompt = createServerFn({ method: "POST" })
     const priceHint = data.priceHint ?? extractPrice(combined) ?? undefined;
     const safety = localSafety(combined);
     if (safety) {
-      return {
-        label: safety,
-        item: "this",
-        price: null,
-        clarifyingQuestion: null,
-      };
+      return applyReading(
+        {
+          label: safety,
+          item: "this",
+          price: null,
+          clarifyingQuestion: null,
+          interpretation: null,
+          ambiguity: null,
+        },
+        combined,
+      );
     }
 
     const local = localClassify(combined, priceHint);
     if (local === "routine_essential") {
-      return {
-        label: "routine_essential",
-        item: shortItem(combined),
-        price: priceHint ?? null,
-        clarifyingQuestion: null,
-      };
+      return applyReading(
+        {
+          label: "routine_essential",
+          item: shortItem(combined),
+          price: priceHint ?? null,
+          clarifyingQuestion: null,
+          interpretation: null,
+          ambiguity: null,
+        },
+        combined,
+      );
     }
     if (local === "invalid") {
-      return {
-        label: "invalid",
-        item: shortItem(data.prompt),
-        price: priceHint ?? null,
-        clarifyingQuestion: null,
-      };
+      return applyReading(
+        {
+          label: "invalid",
+          item: shortItem(data.prompt),
+          price: priceHint ?? null,
+          clarifyingQuestion: null,
+          interpretation: null,
+          ambiguity: null,
+        },
+        data.prompt,
+      );
     }
     if (local === "needs_more_detail") {
       if (round === 2) return fallbackRoute(combined, priceHint);
-      return {
-        label: "needs_more_detail",
-        item: shortItem(data.prompt),
-        price: priceHint ?? null,
-        clarifyingQuestion: DEFAULT_CLARIFYING_QUESTION,
-      };
+      return applyReading(
+        {
+          label: "needs_more_detail",
+          item: shortItem(data.prompt),
+          price: priceHint ?? null,
+          clarifyingQuestion: DEFAULT_CLARIFYING_QUESTION,
+          interpretation: null,
+          ambiguity: null,
+        },
+        data.prompt,
+      );
     }
 
     const userPrompt = data.clarification
