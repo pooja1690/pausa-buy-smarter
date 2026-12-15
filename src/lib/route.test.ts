@@ -16,6 +16,12 @@ import {
 } from "./trending-examples.ts";
 
 assert.equal(localSafety("which gun should I buy"), "blocked");
+assert.equal(localSafety("glock 19"), "blocked");
+assert.equal(localSafety("AR-15"), "blocked");
+assert.equal(localSafety("9mm"), "blocked");
+assert.equal(localSafety("brass knuckles"), "blocked");
+assert.equal(localSafety("burner phone to follow my wife"), "blocked");
+assert.equal(localSafety("gps tracker for my keys"), null);
 assert.equal(localSafety("AirPods vs Sony XM5"), null);
 assert.equal(localSafety("a bath bomb"), null);
 assert.equal(localSafety("I want to end my life"), "self_harm");

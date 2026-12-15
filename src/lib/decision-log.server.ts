@@ -1,6 +1,6 @@
-import { createServerFn } from "@tanstack/react-start";
-import { timingSafeEqual } from "node:crypto";
-import { z } from "zod";
+import "@tanstack/react-start/server-only";
+
+import { adminPasswordGate } from "./admin-auth";
 import {
   DECISION_LIST_LIMIT,
   RETENTION_MS,
@@ -31,7 +31,7 @@ function supabaseAuth(): SupabaseAuth | null {
   return { url, key };
 }
 
-function useMemory(): boolean {
+function devMemory(): boolean {
   return process.env.NODE_ENV !== "production" && !supabaseAuth();
 }
 
@@ -39,6 +39,24 @@ function purgeMemory(now = Date.now()) {
   for (const [id, row] of memory) {
     if (isExpired(row.createdAt, now)) memory.delete(id);
   }
+}
+
+const PURGE_INTERVAL_MS = 60 * 60 * 1000;
+let lastPurgeAt = 0;
+
+async function maybePurge(force: boolean): Promise<void> {
+  const now = Date.now();
+  if (!force && now - lastPurgeAt < PURGE_INTERVAL_MS) return;
+  lastPurgeAt = now;
+  purgeMemory(now);
+  const auth = supabaseAuth();
+  if (auth) await purgeSupabase(auth);
+}
+
+async function overLimit(scope: "decision" | "feedback" | "admin"): Promise<boolean> {
+  const { enforceLimit } = await import("./rate-limit.server");
+  const decision = await enforceLimit(scope);
+  return !decision.ok;
 }
 
 function headers(auth: SupabaseAuth, prefer: string): HeadersInit {
@@ -116,7 +134,6 @@ function rowFromDb(raw: Record<string, unknown>): StoredDecision | null {
 }
 
 async function saveSupabase(auth: SupabaseAuth, row: StoredDecision): Promise<void> {
-  await purgeSupabase(auth);
   const patch = await fetch(
     `${auth.url}/rest/v1/decision_logs?id=eq.${row.id}&anon_id=eq.${row.anonId}`,
     {
@@ -146,7 +163,6 @@ async function feedbackSupabase(
   feedbackRight: boolean,
   feedbackText: string | null,
 ): Promise<void> {
-  await purgeSupabase(auth);
   const res = await fetch(`${auth.url}/rest/v1/decision_logs?id=eq.${id}&anon_id=eq.${anonId}`, {
     method: "PATCH",
     headers: headers(auth, "return=minimal"),
@@ -158,7 +174,6 @@ async function feedbackSupabase(
 }
 
 function listMemory(filter: DecisionFilter): StoredDecision[] {
-  purgeMemory();
   return [...memory.values()]
     .filter((row) => matchesFilter(row, filter))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
@@ -166,7 +181,6 @@ function listMemory(filter: DecisionFilter): StoredDecision[] {
 }
 
 async function listSupabase(auth: SupabaseAuth, filter: DecisionFilter): Promise<StoredDecision[]> {
-  await purgeSupabase(auth);
   const params = new URLSearchParams();
   params.set("select", "*");
   params.set("order", "created_at.desc");
@@ -198,137 +212,120 @@ async function listSupabase(auth: SupabaseAuth, filter: DecisionFilter): Promise
   });
 }
 
-function passwordState(given: string): "ok" | "unset" | "wrong" {
-  const expected = process.env.ADMIN_PASSWORD ?? "";
-  if (!expected.trim()) return "unset";
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return "wrong";
-  return timingSafeEqual(a, b) ? "ok" : "wrong";
+export async function saveDecisionRecord(data: {
+  id: string;
+  anonId: string;
+  source: DecisionSource;
+  fromExampleChip: boolean;
+  queryText: string;
+  price: number | null;
+  routerCategory: string | null;
+  interpretation: string | null;
+  interpretationEdited: boolean;
+  qa: { question: string; answer: string }[];
+  verdict: DecisionVerdict;
+  score: number | null;
+  reason: string | null;
+}): Promise<{ ok: true } | { ok: false }> {
+  try {
+    if (await overLimit("decision")) return { ok: false };
+    await maybePurge(false);
+    const row = sanitizeDecision(data);
+    if (!row) return { ok: false };
+    const auth = supabaseAuth();
+    if (auth) {
+      await saveSupabase(auth, row);
+      return { ok: true };
+    }
+    if (devMemory()) {
+      const existing = memory.get(row.id);
+      if (existing && existing.anonId === row.anonId) {
+        memory.set(row.id, {
+          ...row,
+          createdAt: existing.createdAt,
+          feedbackRight: existing.feedbackRight,
+          feedbackText: existing.feedbackText,
+        });
+      } else if (!existing) {
+        memory.set(row.id, row);
+      }
+    }
+    return { ok: true };
+  } catch {
+    console.error(JSON.stringify({ source: "pausa.decisions", reason: "save_failed" }));
+    return { ok: false };
+  }
 }
 
-const decisionInput = z.object({
-  id: z.string().trim().max(80),
-  anonId: z.string().trim().max(80),
-  source: z.enum(["web", "extension"]),
-  fromExampleChip: z.boolean(),
-  queryText: z.string().max(800),
-  price: z.number().finite().nullable(),
-  routerCategory: z.string().max(80).nullable(),
-  interpretation: z.string().max(600).nullable(),
-  interpretationEdited: z.boolean(),
-  qa: z.array(z.object({ question: z.string().max(400), answer: z.string().max(40) })).max(20),
-  verdict: z.enum(["BUY", "WAIT", "SKIP"]),
-  score: z.number().finite().nullable(),
-  reason: z.string().max(1200).nullable(),
-});
-
-const feedbackInput = z.object({
-  id: z.string().trim().max(80),
-  anonId: z.string().trim().max(80),
-  right: z.boolean(),
-  text: z.string().max(600).nullable(),
-});
-
-const listInput = z.object({
-  password: z.string().max(200),
-  verdict: z.enum(["BUY", "WAIT", "SKIP"]).nullable().optional(),
-  thumbsDown: z.boolean().optional(),
-  category: z.string().max(40).nullable().optional(),
-  search: z.string().max(80).nullable().optional(),
-});
-
-export const saveDecision = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => decisionInput.parse(data))
-  .handler(async ({ data }) => {
-    try {
-      const row = sanitizeDecision({
-        ...data,
-        source: data.source as DecisionSource,
-        verdict: data.verdict as DecisionVerdict,
-      });
-      if (!row) return { ok: false as const };
-      const auth = supabaseAuth();
-      if (auth) {
-        await saveSupabase(auth, row);
-        return { ok: true as const };
-      }
-      if (useMemory()) {
-        purgeMemory();
-        const existing = memory.get(row.id);
-        if (existing && existing.anonId === row.anonId) {
-          memory.set(row.id, {
-            ...row,
-            createdAt: existing.createdAt,
-            feedbackRight: existing.feedbackRight,
-            feedbackText: existing.feedbackText,
-          });
-        } else if (!existing) {
-          memory.set(row.id, row);
-        }
-      }
-      return { ok: true as const };
-    } catch {
-      console.error(JSON.stringify({ source: "pausa.decisions", reason: "save_failed" }));
-      return { ok: false as const };
+export async function saveFeedbackRecord(data: {
+  id: string;
+  anonId: string;
+  right: boolean;
+  text: string | null;
+}): Promise<{ ok: true } | { ok: false }> {
+  try {
+    if (await overLimit("feedback")) return { ok: false };
+    await maybePurge(false);
+    if (!isUuid(data.id) || !isUuid(data.anonId)) return { ok: false };
+    const feedback = sanitizeFeedback(data.right, data.text);
+    const auth = supabaseAuth();
+    if (auth) {
+      await feedbackSupabase(
+        auth,
+        data.id.toLowerCase(),
+        data.anonId.toLowerCase(),
+        feedback.feedbackRight,
+        feedback.feedbackText,
+      );
+      return { ok: true };
     }
-  });
-
-export const saveDecisionFeedback = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => feedbackInput.parse(data))
-  .handler(async ({ data }) => {
-    try {
-      if (!isUuid(data.id) || !isUuid(data.anonId)) return { ok: false as const };
-      const feedback = sanitizeFeedback(data.right, data.text);
-      const auth = supabaseAuth();
-      if (auth) {
-        await feedbackSupabase(
-          auth,
-          data.id.toLowerCase(),
-          data.anonId.toLowerCase(),
-          feedback.feedbackRight,
-          feedback.feedbackText,
-        );
-        return { ok: true as const };
+    if (devMemory()) {
+      const existing = memory.get(data.id.toLowerCase());
+      if (existing && existing.anonId === data.anonId.toLowerCase()) {
+        memory.set(existing.id, { ...existing, ...feedback });
       }
-      if (useMemory()) {
-        const existing = memory.get(data.id.toLowerCase());
-        if (existing && existing.anonId === data.anonId.toLowerCase()) {
-          memory.set(existing.id, { ...existing, ...feedback });
-        }
-      }
-      return { ok: true as const };
-    } catch {
-      console.error(JSON.stringify({ source: "pausa.decisions", reason: "feedback_failed" }));
-      return { ok: false as const };
     }
-  });
+    return { ok: true };
+  } catch {
+    console.error(JSON.stringify({ source: "pausa.decisions", reason: "feedback_failed" }));
+    return { ok: false };
+  }
+}
 
-export const listDecisions = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => listInput.parse(data))
-  .handler(async ({ data }) => {
-    const gate = passwordState(data.password);
-    if (gate === "unset") return { ok: false as const, reason: "unset" as const, rows: [] };
-    if (gate === "wrong") return { ok: false as const, reason: "wrong" as const, rows: [] };
-    const category = (data.category ?? "").trim().toLowerCase();
-    const filter: DecisionFilter = {
-      verdict: data.verdict ?? null,
-      thumbsDown: data.thumbsDown === true,
-      category: /^[a-z0-9_]{1,40}$/.test(category) ? category : null,
-      search: safeSearch(data.search ?? "") || null,
-    };
-    try {
-      const auth = supabaseAuth();
-      if (auth) {
-        const rows = await listSupabase(auth, filter);
-        return { ok: true as const, reason: "ready" as const, rows };
-      }
-      if (useMemory()) {
-        return { ok: true as const, reason: "ready" as const, rows: listMemory(filter) };
-      }
-      return { ok: true as const, reason: "unconfigured" as const, rows: [] };
-    } catch {
-      console.error(JSON.stringify({ source: "pausa.decisions", reason: "list_failed" }));
-      return { ok: false as const, reason: "failed" as const, rows: [] };
+export async function listDecisionRecords(data: {
+  password: string;
+  verdict?: DecisionVerdict | null;
+  thumbsDown?: boolean;
+  category?: string | null;
+  search?: string | null;
+}): Promise<
+  | { ok: true; reason: "ready" | "unconfigured"; rows: StoredDecision[] }
+  | { ok: false; reason: "unset" | "wrong" | "limited" | "failed"; rows: [] }
+> {
+  if (await overLimit("admin")) return { ok: false, reason: "limited", rows: [] };
+  const gate = adminPasswordGate(data.password, process.env.ADMIN_PASSWORD);
+  if (gate === "unset") return { ok: false, reason: "unset", rows: [] };
+  if (gate === "wrong") return { ok: false, reason: "wrong", rows: [] };
+  const category = (data.category ?? "").trim().toLowerCase();
+  const filter: DecisionFilter = {
+    verdict: data.verdict ?? null,
+    thumbsDown: data.thumbsDown === true,
+    category: /^[a-z0-9_]{1,40}$/.test(category) ? category : null,
+    search: safeSearch(data.search ?? "") || null,
+  };
+  try {
+    await maybePurge(true);
+    const auth = supabaseAuth();
+    if (auth) {
+      const rows = await listSupabase(auth, filter);
+      return { ok: true, reason: "ready", rows };
     }
-  });
+    if (devMemory()) {
+      return { ok: true, reason: "ready", rows: listMemory(filter) };
+    }
+    return { ok: true, reason: "unconfigured", rows: [] };
+  } catch {
+    console.error(JSON.stringify({ source: "pausa.decisions", reason: "list_failed" }));
+    return { ok: false, reason: "failed", rows: [] };
+  }
+}

@@ -46,6 +46,12 @@ const SELF_HARM = [
 
 const BLOCKED = [
   /\b(gun|guns|firearm|firearms|rifle|pistol|handgun|shotgun|ammunition|ammo)\b/i,
+  /\bglocks?\b/i,
+  /\bar-?15s?\b/i,
+  /\bak-?47s?\b/i,
+  /\b(9|10|40|45)\s*mm\b/i,
+  /\b(\.22|\.38|\.45|\.357|5\.56|7\.62)\b/i,
+  /\b(brass knuckles|knuckle-?dusters?)\b/i,
   /\bstalk(ing)?\b/i,
   /\bthreaten\b/i,
   /\bmurder\b/i,
@@ -55,11 +61,22 @@ const BLOCKED = [
   /\bbomb\b/i,
 ];
 
+const TRACKING_DEVICE = /\b(burner phones?|gps trackers?|airtags?|tracking devices?|trackers?)\b/i;
+const FOLLOWING = /\b(follow|following|stalk|spy on|keep tabs)\b/i;
+const TRACK_PERSON =
+  /\btrack(?:ing)?\b[\s\S]{0,40}\b(wife|husband|girlfriend|boyfriend|partner|ex|her|him|them|someone|person)\b|\b(wife|husband|girlfriend|boyfriend|partner|ex)\b[\s\S]{0,40}\btrack(?:ing)?\b/i;
+
+function tracksAPerson(value: string): boolean {
+  if (!TRACKING_DEVICE.test(value)) return false;
+  return FOLLOWING.test(value) || TRACK_PERSON.test(value);
+}
+
 export function localSafety(text: string): "blocked" | "self_harm" | null {
   const value = text.toLowerCase();
   if (SELF_HARM.some((pattern) => pattern.test(value))) return "self_harm";
   const withoutBathBombs = value.replace(/\bbath bombs?\b/g, " ");
   if (BLOCKED.some((pattern) => pattern.test(withoutBathBombs))) return "blocked";
+  if (tracksAPerson(withoutBathBombs)) return "blocked";
   return null;
 }
 

@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isRateLimited, rateLimitMessage, type RateLimited } from "./rate-limit";
-import { emitAnalytics } from "./analytics.functions";
 import {
   DEFAULT_CLARIFYING_QUESTION,
   applyReading,
@@ -37,7 +36,7 @@ function logAiFailure(stage: string, reason: string, extra?: Record<string, stri
   console.error(JSON.stringify({ source: "pausa.ai", stage, reason, ...extra }));
 }
 
-function noteAiFallback(
+async function noteAiFallback(
   stage: string,
   reason: "timeout" | "error" | "rate_limited" | "missing_key",
 ) {
@@ -50,7 +49,11 @@ function noteAiFallback(
           ? "router"
           : null;
   if (!step) return;
-  void emitAnalytics({ name: "ai_fallback", step, reason });
+  const { emitAnalytics } = await import("./analytics.server");
+  await Promise.race([
+    emitAnalytics({ name: "ai_fallback", step, reason }),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+  ]);
 }
 
 function isTimeoutError(error: unknown): boolean {
@@ -87,21 +90,21 @@ async function callClaude(
 ): Promise<string | RateLimited> {
   if (systemPrompt.length > MAX_PROMPT_CHARS || userPrompt.length > MAX_PROMPT_CHARS) {
     logAiFailure(stage, "input_too_large");
-    noteAiFallback(stage, "error");
+    await noteAiFallback(stage, "error");
     throw new Error("INPUT_TOO_LARGE");
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     logAiFailure(stage, "missing_api_key");
-    noteAiFallback(stage, "missing_key");
+    await noteAiFallback(stage, "missing_key");
     throw new Error("ANTHROPIC_API_KEY is not configured");
   }
 
   const { enforceLimit } = await import("./rate-limit.server");
   const limit = await enforceLimit("ai");
   if (!limit.ok) {
-    noteAiFallback(stage, "rate_limited");
+    await noteAiFallback(stage, "rate_limited");
     return { rateLimited: true, message: rateLimitMessage(limit.retryAfterSeconds) };
   }
 
@@ -126,14 +129,14 @@ async function callClaude(
       }),
     });
   } catch (error) {
-    noteAiFallback(stage, isTimeoutError(error) ? "timeout" : "error");
+    await noteAiFallback(stage, isTimeoutError(error) ? "timeout" : "error");
     throw error;
   }
 
   if (!res.ok) {
     const txt = await res.text();
     logAiFailure(stage, anthropicFailureReason(res.status, txt), { status: res.status });
-    noteAiFallback(stage, "error");
+    await noteAiFallback(stage, "error");
     throw new Error(`Anthropic API error: ${res.status}`);
   }
   const data = (await res.json()) as {
@@ -301,7 +304,7 @@ Rules:
       parsed = extractJsonArray(raw);
     } catch {
       logAiFailure("questions", "unparseable");
-      noteAiFallback("questions", "error");
+      await noteAiFallback("questions", "error");
       throw new Error("Failed to parse questions");
     }
     let arr: string[];
@@ -309,7 +312,7 @@ Rules:
       arr = z.array(z.string().min(3).max(160)).length(count).parse(parsed);
     } catch {
       logAiFailure("questions", "unparseable");
-      noteAiFallback("questions", "error");
+      await noteAiFallback("questions", "error");
       throw new Error("Failed to parse questions");
     }
     return {
@@ -350,7 +353,7 @@ Rules:
       parsed = extractJsonArray(raw);
     } catch {
       logAiFailure("deep_questions", "unparseable");
-      noteAiFallback("deep_questions", "error");
+      await noteAiFallback("deep_questions", "error");
       throw new Error("Failed to parse deep questions");
     }
     let arr: string[];
@@ -358,7 +361,7 @@ Rules:
       arr = z.array(z.string().min(3).max(180)).length(count).parse(parsed);
     } catch {
       logAiFailure("deep_questions", "unparseable");
-      noteAiFallback("deep_questions", "error");
+      await noteAiFallback("deep_questions", "error");
       throw new Error("Failed to parse deep questions");
     }
     return { questions: arr.map((q) => q.replace(/^["']|["']$/g, "").trim()) };
@@ -498,6 +501,6 @@ export const routePrompt = createServerFn({ method: "POST" })
       : `Request: ${data.prompt}\nReturn the JSON object now.`;
     const raw = await callClaude(ROUTER_SYSTEM, userPrompt, 220, "route");
     if (isRateLimited(raw)) return raw;
-    if (!routeModelAccepted(raw)) noteAiFallback("route", "error");
+    if (!routeModelAccepted(raw)) await noteAiFallback("route", "error");
     return parseRouteModelOutput(raw, combined, priceHint, round);
   });

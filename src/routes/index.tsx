@@ -29,7 +29,7 @@ import {
   generateExplanation,
   routePrompt,
 } from "@/lib/ai.functions";
-import { saveDecision, saveDecisionFeedback } from "@/lib/decision-log.server";
+import { saveDecision, saveDecisionFeedback } from "@/lib/decision-log.functions";
 import { trackAnalytics } from "@/lib/analytics.functions";
 import { rememberAnalyticsSource } from "@/lib/analytics";
 import type { AnalyticsEvent } from "@/lib/analytics-events";
@@ -42,7 +42,6 @@ import {
   type RouteResult,
 } from "@/lib/route";
 import {
-  detectAmbiguity,
   interpretationLine,
   questionsForReading,
   type Ambiguity,
@@ -157,6 +156,8 @@ function PausaApp() {
   const promptRef = useRef("");
   const readingRef = useRef({ interpretation: null as string | null, edited: false });
   const labelRef = useRef<"quick" | "standard">("standard");
+  const editPendingRef = useRef(false);
+  const resolvedReadingRef = useRef<{ item: string; line: string; kind: ReadingKind } | null>(null);
   const startedAtRef = useRef(0);
   const priceEditSent = useRef(false);
   const quizRef = useRef({ live: false, index: 0, total: 0, sent: false });
@@ -356,6 +357,11 @@ function PausaApp() {
   }
 
   function applyRoute(result: RouteResult, round: 1 | 2) {
+    const edited = editPendingRef.current;
+    const chosen = resolvedReadingRef.current;
+    editPendingRef.current = false;
+    resolvedReadingRef.current = null;
+    disarmQuiz();
     if (round === 1) noteFrontDoor(result.label, priceKnown(result.price));
     if (result.label === "blocked" || result.label === "self_harm") {
       showSafety(result.label);
@@ -381,12 +387,14 @@ function PausaApp() {
       setStep("clarify");
       return;
     }
-    if (result.item && result.label !== "routine_essential") setItem(result.item);
+    const phrase = chosen?.item || result.item;
+    if (phrase && result.label !== "routine_essential") setItem(phrase);
     if (result.price != null) setPrice(String(result.price));
-    readingRef.current = { interpretation: result.interpretation, edited: false };
-    setInterpretation(result.interpretation);
-    setAmbiguity(result.ambiguity);
-    setReadingKind("plain");
+    const line = chosen?.line ?? result.interpretation;
+    readingRef.current = { interpretation: line, edited };
+    setInterpretation(line);
+    setAmbiguity(chosen ? null : result.ambiguity);
+    setReadingKind(chosen?.kind ?? "plain");
     if (result.label === "routine_essential") {
       if (result.item) setItem(result.item);
       showEssential();
@@ -403,7 +411,7 @@ function PausaApp() {
       setStep("coming-soon");
       return;
     }
-    if (result.ambiguity) {
+    if (result.ambiguity && !chosen) {
       const kind = result.ambiguity.choices[0].kind;
       if (kind !== "plain" && kind !== "real") {
         record({ name: "ambiguity_shown", category: kind });
@@ -411,7 +419,7 @@ function PausaApp() {
       setStep("interpret");
       return;
     }
-    void runQuestionnaire(result.item || item, label, result.interpretation, "plain");
+    void runQuestionnaire(phrase || item, label, line, chosen?.kind ?? "plain");
   }
 
   function currentPrice(): number | null {
@@ -422,33 +430,17 @@ function PausaApp() {
   function chooseReading(choice: ReadingChoice) {
     record({ name: "ambiguity_choice", choice_index: choice.id === "real" ? 1 : 0 });
     const line = interpretationLine(choice.item, currentPrice(), choice.note);
-    readingRef.current = { interpretation: line, edited: false };
-    setInterpretation(line);
-    setReadingKind(choice.kind);
-    setItem(choice.item);
-    void runQuestionnaire(choice.item, labelRef.current, line, choice.kind);
+    resolvedReadingRef.current = { item: choice.item, line, kind: choice.kind };
+    void startRoute(choice.item, currentPrice() ?? undefined, 1);
   }
 
   function editReading(next: string) {
     const noun = next.trim().slice(0, 200);
     if (!noun) return;
     record({ name: "interpretation_edit" });
-    readingRef.current = { ...readingRef.current, edited: true };
-    setItem(noun);
-    const again = detectAmbiguity(noun);
-    if (again) {
-      setAmbiguity(again);
-      setInterpretation(null);
-      readingRef.current.interpretation = null;
-      setStep("interpret");
-      return;
-    }
-    const line = interpretationLine(noun, currentPrice(), null);
-    readingRef.current.interpretation = line;
-    setInterpretation(line);
-    setReadingKind("plain");
-    setAmbiguity(null);
-    void runQuestionnaire(noun, labelRef.current, line, "plain");
+    editPendingRef.current = true;
+    resolvedReadingRef.current = null;
+    void startRoute(noun, currentPrice() ?? undefined, 1);
   }
 
   function anonId(): string {
@@ -542,17 +534,24 @@ function PausaApp() {
         },
       });
       if (isRateLimited(routed)) {
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
         showLimited(routed.message, round === 2 ? "clarify" : "entry");
         return;
       }
       if (isSafetyStop(routed)) {
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
         showSafety(routed.safety, round === 1);
         return;
       }
       applyRoute(routed, round);
     } catch {
-      if (localHit) showSafety(localHit, round === 1);
-      else applyRoute(fallbackRoute(trimmed, priceHint), round);
+      if (localHit) {
+        editPendingRef.current = false;
+        resolvedReadingRef.current = null;
+        showSafety(localHit, round === 1);
+      } else applyRoute(fallbackRoute(trimmed, priceHint), round);
     } finally {
       setValidating(false);
     }

@@ -52,6 +52,24 @@ export const ANALYTICS_ISOLATE_RULES: readonly LimitRule[] = [
   { id: "minute", limit: 300, windowMs: 60_000 },
 ];
 
+export const DECISION_RULES: readonly LimitRule[] = [{ id: "minute", limit: 20, windowMs: 60_000 }];
+
+export const DECISION_ISOLATE_RULES: readonly LimitRule[] = [
+  { id: "minute", limit: 200, windowMs: 60_000 },
+];
+
+export const FEEDBACK_RULES: readonly LimitRule[] = [{ id: "minute", limit: 20, windowMs: 60_000 }];
+
+export const FEEDBACK_ISOLATE_RULES: readonly LimitRule[] = [
+  { id: "minute", limit: 200, windowMs: 60_000 },
+];
+
+export const ADMIN_RULES: readonly LimitRule[] = [{ id: "minute", limit: 5, windowMs: 60_000 }];
+
+export const ADMIN_ISOLATE_RULES: readonly LimitRule[] = [
+  { id: "minute", limit: 30, windowMs: 60_000 },
+];
+
 export function isRateLimited(value: unknown): value is RateLimited {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;

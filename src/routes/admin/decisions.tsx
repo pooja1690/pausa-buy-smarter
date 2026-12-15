@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { listDecisions } from "@/lib/decision-log.server";
+import { listDecisions } from "@/lib/decision-log.functions";
 import type { StoredDecision } from "@/lib/decision-log";
 
 export const Route = createFileRoute("/admin/decisions")({
@@ -46,10 +46,14 @@ function AdminDecisions() {
         setMessage("Add an ADMIN_PASSWORD secret in Lovable, then open this page again.");
         return;
       }
-      if (result.reason === "wrong") {
+      if (result.reason === "wrong" || result.reason === "limited") {
         setReady(false);
         setRows([]);
-        setMessage("That password does not match.");
+        setMessage(
+          result.reason === "limited"
+            ? "Too many tries. Please wait a minute and try again."
+            : "That password does not match.",
+        );
         return;
       }
       setReady(true);

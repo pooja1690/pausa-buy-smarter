@@ -62,3 +62,5 @@ assert.deepEqual(misread, hobby);
 assert.deepEqual(questionsForReading("plain", ["Will you use this often?"]), [
   "Will you use this often?",
 ]);
+
+console.log("interpret tests passed");
