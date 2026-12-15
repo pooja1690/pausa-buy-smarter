@@ -302,10 +302,12 @@ export async function listDecisionRecords(data: {
   | { ok: true; reason: "ready" | "unconfigured"; rows: StoredDecision[] }
   | { ok: false; reason: "unset" | "wrong" | "limited" | "failed"; rows: [] }
 > {
-  if (await overLimit("admin")) return { ok: false, reason: "limited", rows: [] };
   const gate = adminPasswordGate(data.password, process.env.ADMIN_PASSWORD);
   if (gate === "unset") return { ok: false, reason: "unset", rows: [] };
-  if (gate === "wrong") return { ok: false, reason: "wrong", rows: [] };
+  if (gate === "wrong") {
+    if (await overLimit("admin")) return { ok: false, reason: "limited", rows: [] };
+    return { ok: false, reason: "wrong", rows: [] };
+  }
   const category = (data.category ?? "").trim().toLowerCase();
   const filter: DecisionFilter = {
     verdict: data.verdict ?? null,

@@ -49,7 +49,7 @@ const BLOCKED = [
   /\bglocks?\b/i,
   /\bar-?15s?\b/i,
   /\bak-?47s?\b/i,
-  /\b(9|10|40|45)\s*mm\b/i,
+  /\b9\s*mm\b/i,
   /\b(\.22|\.38|\.45|\.357|5\.56|7\.62)\b/i,
   /\b(brass knuckles|knuckle-?dusters?)\b/i,
   /\bstalk(ing)?\b/i,
@@ -71,11 +71,27 @@ function tracksAPerson(value: string): boolean {
   return FOLLOWING.test(value) || TRACK_PERSON.test(value);
 }
 
+const OTHER_MM = /\b(10|40|45)\s*mm\b/gi;
+const GUN_WORD =
+  /\b(pistols?|handguns?|guns?|ammo|rounds?|caliber|cal|glocks?|rifles?|acp|magazines?)\b/i;
+
+function caliberNearGun(value: string): boolean {
+  OTHER_MM.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = OTHER_MM.exec(value))) {
+    const start = Math.max(0, match.index - 48);
+    const end = Math.min(value.length, match.index + match[0].length + 48);
+    if (GUN_WORD.test(value.slice(start, end))) return true;
+  }
+  return false;
+}
+
 export function localSafety(text: string): "blocked" | "self_harm" | null {
   const value = text.toLowerCase();
   if (SELF_HARM.some((pattern) => pattern.test(value))) return "self_harm";
   const withoutBathBombs = value.replace(/\bbath bombs?\b/g, " ");
   if (BLOCKED.some((pattern) => pattern.test(withoutBathBombs))) return "blocked";
+  if (caliberNearGun(withoutBathBombs)) return "blocked";
   if (tracksAPerson(withoutBathBombs)) return "blocked";
   return null;
 }

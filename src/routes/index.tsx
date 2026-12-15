@@ -362,7 +362,8 @@ function PausaApp() {
     editPendingRef.current = false;
     resolvedReadingRef.current = null;
     disarmQuiz();
-    if (round === 1) noteFrontDoor(result.label, priceKnown(result.price));
+    const followUp = edited || chosen != null;
+    if (round === 1 && !followUp) noteFrontDoor(result.label, priceKnown(result.price));
     if (result.label === "blocked" || result.label === "self_harm") {
       showSafety(result.label);
       return;
@@ -391,7 +392,7 @@ function PausaApp() {
     if (phrase && result.label !== "routine_essential") setItem(phrase);
     if (result.price != null) setPrice(String(result.price));
     const line = chosen?.line ?? result.interpretation;
-    readingRef.current = { interpretation: line, edited };
+    readingRef.current = { interpretation: line, edited: edited || chosen != null };
     setInterpretation(line);
     setAmbiguity(chosen ? null : result.ambiguity);
     setReadingKind(chosen?.kind ?? "plain");
@@ -431,7 +432,7 @@ function PausaApp() {
     record({ name: "ambiguity_choice", choice_index: choice.id === "real" ? 1 : 0 });
     const line = interpretationLine(choice.item, currentPrice(), choice.note);
     resolvedReadingRef.current = { item: choice.item, line, kind: choice.kind };
-    void startRoute(choice.item, currentPrice() ?? undefined, 1);
+    void startRoute(choice.item, currentPrice() ?? undefined, 1, undefined, true);
   }
 
   function editReading(next: string) {
@@ -440,7 +441,7 @@ function PausaApp() {
     record({ name: "interpretation_edit" });
     editPendingRef.current = true;
     resolvedReadingRef.current = null;
-    void startRoute(noun, currentPrice() ?? undefined, 1);
+    void startRoute(noun, currentPrice() ?? undefined, 1, undefined, true);
   }
 
   function anonId(): string {
@@ -504,6 +505,7 @@ function PausaApp() {
     priceHint?: number,
     round: 1 | 2 = 1,
     clarification?: string,
+    keepOriginal = false,
   ) {
     const trimmed = prompt.trim();
     setValidationError(null);
@@ -513,7 +515,7 @@ function PausaApp() {
       setStep("entry");
       return;
     }
-    if (round === 1) {
+    if (round === 1 && !keepOriginal) {
       setSourcePrompt(trimmed);
       promptRef.current = trimmed;
     }
@@ -542,7 +544,7 @@ function PausaApp() {
       if (isSafetyStop(routed)) {
         editPendingRef.current = false;
         resolvedReadingRef.current = null;
-        showSafety(routed.safety, round === 1);
+        showSafety(routed.safety, round === 1 && !keepOriginal);
         return;
       }
       applyRoute(routed, round);
@@ -550,7 +552,7 @@ function PausaApp() {
       if (localHit) {
         editPendingRef.current = false;
         resolvedReadingRef.current = null;
-        showSafety(localHit, round === 1);
+        showSafety(localHit, round === 1 && !keepOriginal);
       } else applyRoute(fallbackRoute(trimmed, priceHint), round);
     } finally {
       setValidating(false);
