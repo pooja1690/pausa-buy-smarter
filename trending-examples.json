@@ -1,6 +1,34 @@
 {
-  "updatedAt": "2026-12-15",
+  "updatedAt": "2026-12-16",
   "examples": [
+    {
+      "text": "$149 AirPods Pro 3 last-minute deal",
+      "category": "standard"
+    },
+    {
+      "text": "$19 NeeDoh Nice Ice Baby squishy",
+      "category": "quick"
+    },
+    {
+      "text": "$15 KPop Demon Hunters Furblets",
+      "category": "quick"
+    },
+    {
+      "text": "$13 Nook Nooks blind box",
+      "category": "quick"
+    },
+    {
+      "text": "$40 Tickle Me Elmo Giggle Max",
+      "category": "quick"
+    },
+    {
+      "text": "$40 Thames & Kosmos V8 engine kit",
+      "category": "quick"
+    },
+    {
+      "text": "$20 SKYJO card game",
+      "category": "quick"
+    },
     {
       "text": "$27 Labubu blind box restock",
       "category": "quick"
@@ -10,39 +38,39 @@
       "category": "quick"
     },
     {
-      "text": "$113 resale Pokémon box or wait for a restock",
-      "category": "standard"
-    },
-    {
-      "text": "$30 Clickeez keyboard fidget pack",
+      "text": "$25 candle warmer lamp",
       "category": "quick"
     },
     {
-      "text": "$30 NeeDoh lava lamp squishy",
+      "text": "$15 TikTok rosemary rice water hair spray",
       "category": "quick"
     },
     {
-      "text": "$33 KPop Demon Hunters Rumi singing doll",
+      "text": "$40 Medicube Zero Pore Pads",
       "category": "quick"
     },
     {
-      "text": "$45 LEGO Star Wars advent calendar",
+      "text": "$100 Hunter rain boots",
       "category": "quick"
     },
     {
-      "text": "$130 Hapiko AI sticker printer",
+      "text": "$200 Ninja Creami",
       "category": "standard"
     },
     {
-      "text": "$150 Toniebox 2 for a preschooler",
+      "text": "$300 walking pad for my home office",
       "category": "standard"
     },
     {
-      "text": "$179 Sphero BOLT coding robot",
+      "text": "$519 DJI Osmo Pocket 3",
       "category": "standard"
     },
     {
-      "text": "$399 Microduck robot preorder shipping 2027",
+      "text": "$150 padel racket to start playing",
+      "category": "standard"
+    },
+    {
+      "text": "$145 Longchamp Le Pliage tote",
       "category": "standard"
     },
     {
@@ -50,40 +78,12 @@
       "category": "standard"
     },
     {
-      "text": "AirPods Max 2 vs Sony WH-1000XM6",
+      "text": "Kindle Paperwhite vs Kindle Scribe",
       "category": "compare"
     },
     {
       "text": "PS5 Pro vs PS5 Slim for Christmas",
       "category": "compare"
-    },
-    {
-      "text": "$299 Apple HomeView smart display",
-      "category": "standard"
-    },
-    {
-      "text": "$1,400 LG C6 65-inch OLED TV on sale",
-      "category": "standard"
-    },
-    {
-      "text": "$140 JBL Charge 6 speaker",
-      "category": "standard"
-    },
-    {
-      "text": "$70 Bissell Little Green portable cleaner",
-      "category": "quick"
-    },
-    {
-      "text": "$500 HP OmniBook 5 laptop for college",
-      "category": "standard"
-    },
-    {
-      "text": "$100 Zelda edition Switch 2 Pro Controller",
-      "category": "quick"
-    },
-    {
-      "text": "$1,059 Steam Frame VR headset",
-      "category": "standard"
     },
     {
       "text": "$1,000 Christmas gift budget for 6 kids",
