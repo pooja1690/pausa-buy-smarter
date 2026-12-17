@@ -1,96 +1,104 @@
 {
-  "updatedAt": "2026-12-16",
+  "updatedAt": "2026-12-17",
   "examples": [
     {
-      "text": "$149 AirPods Pro 3 last-minute deal",
+      "text": "$399 Oura Ring 5 in gold",
       "category": "standard"
     },
     {
-      "text": "$19 NeeDoh Nice Ice Baby squishy",
-      "category": "quick"
-    },
-    {
-      "text": "$15 KPop Demon Hunters Furblets",
-      "category": "quick"
-    },
-    {
-      "text": "$13 Nook Nooks blind box",
-      "category": "quick"
-    },
-    {
-      "text": "$40 Tickle Me Elmo Giggle Max",
-      "category": "quick"
-    },
-    {
-      "text": "$40 Thames & Kosmos V8 engine kit",
-      "category": "quick"
-    },
-    {
-      "text": "$20 SKYJO card game",
-      "category": "quick"
-    },
-    {
-      "text": "$27 Labubu blind box restock",
-      "category": "quick"
-    },
-    {
-      "text": "$50 Pokémon 30th Celebration Elite Trainer Box",
-      "category": "quick"
-    },
-    {
-      "text": "$25 candle warmer lamp",
-      "category": "quick"
-    },
-    {
-      "text": "$15 TikTok rosemary rice water hair spray",
-      "category": "quick"
-    },
-    {
-      "text": "$40 Medicube Zero Pore Pads",
-      "category": "quick"
-    },
-    {
-      "text": "$100 Hunter rain boots",
-      "category": "quick"
-    },
-    {
-      "text": "$200 Ninja Creami",
+      "text": "$200 Shark Depuffi face tool",
       "category": "standard"
     },
     {
-      "text": "$300 walking pad for my home office",
+      "text": "$28 Rhode Highlight Milk",
+      "category": "quick"
+    },
+    {
+      "text": "$150 Kayali Yum Vanilla Cupcake perfume",
       "category": "standard"
     },
     {
-      "text": "$519 DJI Osmo Pocket 3",
+      "text": "$20 Medicube PDRN collagen gel masks",
+      "category": "quick"
+    },
+    {
+      "text": "$879 Canon PowerShot G7 X for vlogging",
       "category": "standard"
     },
     {
-      "text": "$150 padel racket to start playing",
+      "text": "$325 Lola faux-fur blanket",
       "category": "standard"
     },
     {
-      "text": "$145 Longchamp Le Pliage tote",
+      "text": "$24 Eadem Le Chouchou lip balm",
+      "category": "quick"
+    },
+    {
+      "text": "$17 LED drawing board for my kid",
+      "category": "quick"
+    },
+    {
+      "text": "$60 Pacsun baggy jeans",
+      "category": "quick"
+    },
+    {
+      "text": "$39 Michael Kors Jet Set wristlet",
+      "category": "quick"
+    },
+    {
+      "text": "$26 Victoria's Secret body mist gift set",
+      "category": "quick"
+    },
+    {
+      "text": "$28 Bath & Body Works 3-wick candle",
+      "category": "quick"
+    },
+    {
+      "text": "$35 KPop Demon Hunters singing Rumi doll",
+      "category": "quick"
+    },
+    {
+      "text": "$90 LEGO Creator 3-in-1 pirate ship",
+      "category": "quick"
+    },
+    {
+      "text": "$30 giant glow slime kit",
+      "category": "quick"
+    },
+    {
+      "text": "$54 adidas Tokyo sneakers on sale",
+      "category": "quick"
+    },
+    {
+      "text": "$128 Alo Airbrush leggings",
       "category": "standard"
     },
     {
-      "text": "$348 Sony WH-1000XM6 on sale",
-      "category": "standard"
+      "text": "$73 portable induction cooktop",
+      "category": "quick"
     },
     {
-      "text": "Kindle Paperwhite vs Kindle Scribe",
+      "text": "$20 beginner embroidery kit",
+      "category": "quick"
+    },
+    {
+      "text": "$25 Fire TV Stick last-minute deal",
+      "category": "quick"
+    },
+    {
+      "text": "Oura Ring 5 vs Apple Watch SE",
       "category": "compare"
     },
     {
-      "text": "PS5 Pro vs PS5 Slim for Christmas",
+      "text": "Shark Depuffi vs a $30 ice roller",
       "category": "compare"
     },
     {
-      "text": "$1,000 Christmas gift budget for 6 kids",
+      "text": "$1,500 flight home for the holidays plus gifts",
       "category": "plan"
     },
     {
-      "text": "$2,000 New Year's ski weekend for a family of 4",
+      "text": "$800 last-minute Christmas gifts for 6 people",
       "category": "plan"
     }
   ]
