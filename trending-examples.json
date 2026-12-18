@@ -1,104 +1,92 @@
 {
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-18",
   "examples": [
     {
-      "text": "$399 Oura Ring 5 in gold",
+      "text": "$70 Camp Snap CS-8 micro camcorder",
+      "category": "quick"
+    },
+    {
+      "text": "$30 candle warmer lamp for my desk",
+      "category": "quick"
+    },
+    {
+      "text": "$45 Anua 3-step glass skin kit",
+      "category": "quick"
+    },
+    {
+      "text": "$15 Bare Anatomy rosemary hair spray",
+      "category": "quick"
+    },
+    {
+      "text": "$36 Bogg Bag mini makeup pouch",
+      "category": "quick"
+    },
+    {
+      "text": "$50 Quince cashmere crewneck sweater",
+      "category": "quick"
+    },
+    {
+      "text": "$85 Elwood oversized quarter-zip",
+      "category": "quick"
+    },
+    {
+      "text": "$51 Victoria's Secret satin pajama set",
+      "category": "quick"
+    },
+    {
+      "text": "$28 Hydro Flask micro bottle",
+      "category": "quick"
+    },
+    {
+      "text": "$99 Bose SoundLink Flex speaker on sale",
+      "category": "quick"
+    },
+    {
+      "text": "$30 LEGO Mini Orchid stocking stuffer",
+      "category": "quick"
+    },
+    {
+      "text": "$15 Smiski blind box figurines",
+      "category": "quick"
+    },
+    {
+      "text": "$180 under-desk walking pad",
       "category": "standard"
     },
     {
-      "text": "$200 Shark Depuffi face tool",
+      "text": "$150 Beats Studio Pro headphones on sale",
       "category": "standard"
     },
     {
-      "text": "$28 Rhode Highlight Milk",
-      "category": "quick"
-    },
-    {
-      "text": "$150 Kayali Yum Vanilla Cupcake perfume",
+      "text": "$200 PlayStation Portal handheld",
       "category": "standard"
     },
     {
-      "text": "$20 Medicube PDRN collagen gel masks",
-      "category": "quick"
-    },
-    {
-      "text": "$879 Canon PowerShot G7 X for vlogging",
+      "text": "$200 De'Longhi Dedica Duo espresso machine",
       "category": "standard"
     },
     {
-      "text": "$325 Lola faux-fur blanket",
+      "text": "$250 Garmin vivoactive 6 smartwatch",
       "category": "standard"
     },
     {
-      "text": "$24 Eadem Le Chouchou lip balm",
-      "category": "quick"
-    },
-    {
-      "text": "$17 LED drawing board for my kid",
-      "category": "quick"
-    },
-    {
-      "text": "$60 Pacsun baggy jeans",
-      "category": "quick"
-    },
-    {
-      "text": "$39 Michael Kors Jet Set wristlet",
-      "category": "quick"
-    },
-    {
-      "text": "$26 Victoria's Secret body mist gift set",
-      "category": "quick"
-    },
-    {
-      "text": "$28 Bath & Body Works 3-wick candle",
-      "category": "quick"
-    },
-    {
-      "text": "$35 KPop Demon Hunters singing Rumi doll",
-      "category": "quick"
-    },
-    {
-      "text": "$90 LEGO Creator 3-in-1 pirate ship",
-      "category": "quick"
-    },
-    {
-      "text": "$30 giant glow slime kit",
-      "category": "quick"
-    },
-    {
-      "text": "$54 adidas Tokyo sneakers on sale",
-      "category": "quick"
-    },
-    {
-      "text": "$128 Alo Airbrush leggings",
+      "text": "$629 MacBook Neo holiday deal",
       "category": "standard"
     },
     {
-      "text": "$73 portable induction cooktop",
-      "category": "quick"
-    },
-    {
-      "text": "$20 beginner embroidery kit",
-      "category": "quick"
-    },
-    {
-      "text": "$25 Fire TV Stick last-minute deal",
-      "category": "quick"
-    },
-    {
-      "text": "Oura Ring 5 vs Apple Watch SE",
+      "text": "Beats Studio Pro vs Sony XM5",
       "category": "compare"
     },
     {
-      "text": "Shark Depuffi vs a $30 ice roller",
+      "text": "DJI Osmo Pocket 3 vs Canon G7 X",
       "category": "compare"
     },
     {
-      "text": "$1,500 flight home for the holidays plus gifts",
+      "text": "$600 last-minute holiday gifts shipping by Dec 24",
       "category": "plan"
     },
     {
-      "text": "$800 last-minute Christmas gifts for 6 people",
+      "text": "$1,200 New Year's Eve weekend trip with friends",
       "category": "plan"
     }
   ]
