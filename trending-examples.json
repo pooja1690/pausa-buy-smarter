@@ -1,56 +1,68 @@
 {
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "examples": [
     {
-      "text": "$30 Stanley Quencher ProTour flipstraw tumbler",
+      "text": "$60 Crocs Unfurgettable vegan suede lined clogs",
       "category": "quick"
     },
     {
-      "text": "$32 Owala FreeSip insulated water bottle",
+      "text": "$35 electric candle warmer lamp for my bedroom",
       "category": "quick"
     },
     {
-      "text": "$42 sequin party pants for New Year's Eve",
+      "text": "$27 Pokemon TCG 3-pack booster blister box",
       "category": "quick"
     },
     {
-      "text": "$45 Amazon Echo Spot smart alarm clock",
+      "text": "$50 Quince Mongolian cashmere crewneck sweater",
       "category": "quick"
     },
     {
-      "text": "$66 WiFi wireless meat thermometer for grilling",
+      "text": "$54 adidas Tokyo low-top sneakers on sale",
       "category": "quick"
     },
     {
-      "text": "$38 Rocky's Matcha single-cultivar tin",
+      "text": "$28 Medicube NAD+ firming serum from TikTok",
       "category": "quick"
     },
     {
-      "text": "$24 EADEM Le Chouchou viral lip balm",
+      "text": "$24 Rhode Pocket Blush in toasted teddy",
       "category": "quick"
     },
     {
-      "text": "$44 Boy Smells Vanilla Mace collab candle",
+      "text": "$95 Nike V5 RNR retro running sneakers",
       "category": "quick"
     },
     {
-      "text": "$70 Camp Snap CS-8 micro camcorder blind box",
+      "text": "$90 Sephora Favorites holiday perfume sampler",
       "category": "quick"
     },
     {
-      "text": "$80 viral marshmallow comforter for winter",
+      "text": "$50 Roblox physical gift card with virtual item",
       "category": "quick"
     },
     {
-      "text": "$60 LEGO Botanicals floral display set",
+      "text": "$28 lymphatic sculpting face brush from TikTok",
       "category": "quick"
     },
     {
-      "text": "$34 Roku Streaming Stick Plus 4K for my TV",
+      "text": "$95 Dairy Boy oversized fleece pullover",
       "category": "quick"
     },
     {
-      "text": "$149 Apple AirPods Pro 3 on holiday sale",
+      "text": "$190 under-desk walking pad for 2027 WFH setup",
+      "category": "standard"
+    },
+    {
+      "text": "$519 DJI Osmo Pocket 3 creator camera",
+      "category": "standard"
+    },
+    {
+      "text": "$200 Ninja Creami ice cream maker",
+      "category": "standard"
+    },
+    {
+      "text": "$155 Longchamp Le Pliage nylon tote bag",
       "category": "standard"
     },
     {
@@ -58,35 +70,23 @@
       "category": "standard"
     },
     {
-      "text": "$599 Dyson Airwrap i.d. hair styler",
+      "text": "$549 Apple AirPods Max 2 (RED) headphones",
       "category": "standard"
     },
     {
-      "text": "$325 Lola Blankets oversized throw",
-      "category": "standard"
-    },
-    {
-      "text": "$150 Kindle 16GB e-reader for 2027 reading",
-      "category": "standard"
-    },
-    {
-      "text": "$180 portable 2-burner induction cooktop",
-      "category": "standard"
-    },
-    {
-      "text": "AirPods Pro 3 vs Bose QuietComfort earbuds",
+      "text": "DJI Osmo Pocket 3 vs GoPro Hero 13",
       "category": "compare"
     },
     {
-      "text": "Stanley ProTour vs Owala FreeSip bottle",
+      "text": "Ninja Creami vs $400 espresso machine",
       "category": "compare"
     },
     {
-      "text": "$250 same-day last-minute Christmas gifts",
+      "text": "$300 last-minute Christmas Eve gift run",
       "category": "plan"
     },
     {
-      "text": "$900 winter ski weekend trip in January",
+      "text": "$600 New Year's Eve weekend trip with friends",
       "category": "plan"
     }
   ]
