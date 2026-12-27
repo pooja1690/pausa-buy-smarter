@@ -1,92 +1,96 @@
 {
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-27",
   "examples": [
     {
-      "text": "$100 Apple AirPods Pro 3 on Best Buy year-end sale",
+      "text": "$40 JBL Tune 245NC earbuds, $70 off after Christmas",
       "category": "quick"
     },
     {
-      "text": "$44 Tamagotchi Paradise White Glacier",
+      "text": "$45 Amazon Echo Spot after-Christmas deal",
       "category": "quick"
     },
     {
-      "text": "$90 UGG Tasman II slippers on after-Christmas sale",
+      "text": "$99 Apple Pencil marked down $30",
       "category": "quick"
     },
     {
-      "text": "$35 viral sequin trousers for New Year's Eve",
+      "text": "$15 Kodak blind box camera keychain",
       "category": "quick"
     },
     {
-      "text": "$40 Halara flare pants trending on TikTok",
+      "text": "$20 Smiski glow-in-the-dark blind box figure",
       "category": "quick"
     },
     {
-      "text": "$46 Amazon Basics cast iron kettlebell for 2027 goals",
+      "text": "$89 Alex Mill cotton cardigan, 50% off",
       "category": "quick"
     },
     {
-      "text": "$26 HotHands hand warmers, 40-pair bulk pack",
+      "text": "$80 LEGO Creator retro telephone set",
       "category": "quick"
     },
     {
-      "text": "$17 Energizer 3-in-1 charging station, 66% off",
+      "text": "$59 Brick phone blocker for a 2027 screen-time reset",
       "category": "quick"
     },
     {
-      "text": "$36 Bedsure sheet set marked down 79%",
+      "text": "$35 Y2K sticker book for a Gen Z friend",
       "category": "quick"
     },
     {
-      "text": "$15 Lodge cast iron pan on after-Christmas sale",
+      "text": "$96 Alo Yoga Accolade crewneck, 30% off",
       "category": "quick"
     },
     {
-      "text": "$53 women's lounge set, 56% off after Christmas",
+      "text": "$30 sequin top for New Year's Eve",
       "category": "quick"
     },
     {
-      "text": "$60 faux shearling winter jacket from TikTok Shop",
-      "category": "quick"
-    },
-    {
-      "text": "$25 merino wool thermal socks for winter",
-      "category": "quick"
-    },
-    {
-      "text": "$399 AirPods Max 2 holiday deal",
+      "text": "$1,099 M4 MacBook Air, $200 off at Best Buy",
       "category": "standard"
     },
     {
-      "text": "$359 Apple Watch Series 12 on year-end sale",
+      "text": "$150 Beats Studio Pro headphones, half off",
       "category": "standard"
     },
     {
-      "text": "$270 Dyson V9 Motorbar cordless vacuum, 55% off",
+      "text": "$199 Samsung Galaxy Tab A11+ tablet on sale",
       "category": "standard"
     },
     {
-      "text": "$230 Shark FlexStyle on after-Christmas sale",
+      "text": "$300 KitchenAid bowl-lift stand mixer after holiday baking",
       "category": "standard"
     },
     {
-      "text": "$140 Hoka Bondi 9 sneakers on sale",
+      "text": "$399 WalkingPad treadmill for New Year fitness",
       "category": "standard"
     },
     {
-      "text": "AirPods Max 2 vs Sony WH-1000XM5 headphones",
+      "text": "$190 Onitsuka Tiger Mexico 66 sneakers",
+      "category": "standard"
+    },
+    {
+      "text": "$1,000 TCL 65-inch QM8L TV, $1,500 off",
+      "category": "standard"
+    },
+    {
+      "text": "$295 Oura Ring 5 on year-end sale",
+      "category": "standard"
+    },
+    {
+      "text": "Sony Bravia 8 OLED vs TCL QM8L mini LED TV",
       "category": "compare"
     },
     {
-      "text": "Apple Watch Series 12 vs Oura Ring for 2027 fitness",
+      "text": "WalkingPad vs gym membership for 2027 goals",
       "category": "compare"
     },
     {
-      "text": "$300 in Christmas gift cards for Boxing Day clearance",
+      "text": "$800 three-night Colorado Springs winter getaway",
       "category": "plan"
     },
     {
-      "text": "$450 New Year's Eve outfit, dinner, and rides home",
+      "text": "$500 New Year's Eve outfit, dinner, and rideshare",
       "category": "plan"
     }
   ]
