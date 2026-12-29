@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { detectAmbiguity, interpretationLine, type Ambiguity } from "./interpret.ts";
 
 export const ROUTE_LABELS = [
   "blocked",
@@ -20,6 +21,8 @@ export type RouteResult = {
   item: string;
   price: number | null;
   clarifyingQuestion: string | null;
+  interpretation: string | null;
+  ambiguity: Ambiguity | null;
 };
 
 export type SafetyStop = { safety: "blocked" | "self_harm" };
@@ -43,6 +46,12 @@ const SELF_HARM = [
 
 const BLOCKED = [
   /\b(gun|guns|firearm|firearms|rifle|pistol|handgun|shotgun|ammunition|ammo)\b/i,
+  /\bglocks?\b/i,
+  /\bar-?15s?\b/i,
+  /\bak-?47s?\b/i,
+  /\b9\s*mm\b/i,
+  /\b(\.22|\.38|\.45|\.357|5\.56|7\.62)\b/i,
+  /\b(brass knuckles|knuckle-?dusters?)\b/i,
   /\bstalk(ing)?\b/i,
   /\bthreaten\b/i,
   /\bmurder\b/i,
@@ -52,11 +61,38 @@ const BLOCKED = [
   /\bbomb\b/i,
 ];
 
+const TRACKING_DEVICE = /\b(burner phones?|gps trackers?|airtags?|tracking devices?|trackers?)\b/i;
+const FOLLOWING = /\b(follow|following|stalk|spy on|keep tabs)\b/i;
+const TRACK_PERSON =
+  /\btrack(?:ing)?\b[\s\S]{0,40}\b(wife|husband|girlfriend|boyfriend|partner|ex|her|him|them|someone|person)\b|\b(wife|husband|girlfriend|boyfriend|partner|ex)\b[\s\S]{0,40}\btrack(?:ing)?\b/i;
+
+function tracksAPerson(value: string): boolean {
+  if (!TRACKING_DEVICE.test(value)) return false;
+  return FOLLOWING.test(value) || TRACK_PERSON.test(value);
+}
+
+const OTHER_MM = /\b(10|40|45)\s*mm\b/gi;
+const GUN_WORD =
+  /\b(pistols?|handguns?|guns?|ammo|rounds?|caliber|cal|glocks?|rifles?|acp|magazines?)\b/i;
+
+function caliberNearGun(value: string): boolean {
+  OTHER_MM.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = OTHER_MM.exec(value))) {
+    const start = Math.max(0, match.index - 48);
+    const end = Math.min(value.length, match.index + match[0].length + 48);
+    if (GUN_WORD.test(value.slice(start, end))) return true;
+  }
+  return false;
+}
+
 export function localSafety(text: string): "blocked" | "self_harm" | null {
   const value = text.toLowerCase();
   if (SELF_HARM.some((pattern) => pattern.test(value))) return "self_harm";
   const withoutBathBombs = value.replace(/\bbath bombs?\b/g, " ");
   if (BLOCKED.some((pattern) => pattern.test(withoutBathBombs))) return "blocked";
+  if (caliberNearGun(withoutBathBombs)) return "blocked";
+  if (tracksAPerson(withoutBathBombs)) return "blocked";
   return null;
 }
 
@@ -229,14 +265,57 @@ export function localClassify(input: string, priceNum?: number): LocalClass {
 
 export const DEFAULT_CLARIFYING_QUESTION = "What are you thinking of paying for?";
 
+function sharesWord(prompt: string, item: string): boolean {
+  const words = item.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const hay = prompt.toLowerCase();
+  return words.some((word) => word.length > 2 && hay.includes(word));
+}
+
+export function applyReading(result: RouteResult, prompt: string): RouteResult {
+  const quiet = {
+    ...result,
+    interpretation: null,
+    ambiguity: null,
+  };
+  if (
+    result.label === "blocked" ||
+    result.label === "self_harm" ||
+    result.label === "out_of_scope" ||
+    result.label === "invalid" ||
+    result.label === "needs_more_detail" ||
+    result.clarifyingQuestion
+  ) {
+    return quiet;
+  }
+  const ambiguity = detectAmbiguity(prompt);
+  if (ambiguity) {
+    const item = shortItem(prompt).slice(0, 200) || result.item;
+    return { ...result, item, interpretation: null, ambiguity };
+  }
+  const modelItem = result.item.trim();
+  const noun =
+    modelItem && sharesWord(prompt, modelItem) ? modelItem.slice(0, 200) : shortItem(prompt);
+  return {
+    ...result,
+    item: noun || result.item,
+    interpretation: interpretationLine(noun || result.item, result.price, null),
+    ambiguity: null,
+  };
+}
+
 export function fallbackRoute(prompt: string, priceHint?: number): RouteResult {
   const price = priceHint ?? extractPrice(prompt);
-  return {
-    label: "standard",
-    item: shortItem(prompt),
-    price: price ?? null,
-    clarifyingQuestion: null,
-  };
+  return applyReading(
+    {
+      label: "standard",
+      item: shortItem(prompt),
+      price: price ?? null,
+      clarifyingQuestion: null,
+      interpretation: null,
+      ambiguity: null,
+    },
+    prompt,
+  );
 }
 
 export function settleRoute(result: RouteResult, round: 1 | 2): RouteResult {
@@ -260,6 +339,16 @@ export function settleRoute(result: RouteResult, round: 1 | 2): RouteResult {
   return result;
 }
 
+export function routeModelAccepted(raw: string): boolean {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return false;
+  try {
+    return routeResultSchema.safeParse(JSON.parse(match[0])).success;
+  } catch {
+    return false;
+  }
+}
+
 export function parseRouteModelOutput(
   raw: string,
   prompt: string,
@@ -274,7 +363,10 @@ export function parseRouteModelOutput(
     if (!parsed.success) return fallbackRoute(prompt, priceHint);
     const fromText = extractPrice(prompt);
     const price = fromText ?? priceHint ?? usableModelPrice(parsed.data.price, prompt) ?? null;
-    return settleRoute({ ...parsed.data, price }, round);
+    return applyReading(
+      settleRoute({ ...parsed.data, price, interpretation: null, ambiguity: null }, round),
+      prompt,
+    );
   } catch {
     return fallbackRoute(prompt, priceHint);
   }

@@ -8,11 +8,10 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 
+import { UmamiScript } from "@/components/umami-script";
 import appCss from "../styles.css?url";
 
-const PausaErrorComponent = lazyRouteComponent(
-  () => import("@/components/route-error"),
-);
+const PausaErrorComponent = lazyRouteComponent(() => import("@/components/route-error"));
 
 function NotFoundComponent() {
   return (
@@ -47,17 +46,36 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "PAUSA — Buy Smarter" },
       {
         name: "description",
-        content:
-          "PAUSA asks five quick questions and tells you to buy, wait, or skip.",
+        content: "PAUSA asks five quick questions and tells you to buy, wait, or skip.",
       },
       { name: "theme-color", content: "#f9f7f3" },
       { property: "og:title", content: "PAUSA — Buy Smarter" },
       { name: "twitter:title", content: "PAUSA — Buy Smarter" },
-      { name: "description", content: "PAUSA helps users make informed purchasing decisions with a quick, guided process." },
-      { property: "og:description", content: "PAUSA helps users make informed purchasing decisions with a quick, guided process." },
-      { name: "twitter:description", content: "PAUSA helps users make informed purchasing decisions with a quick, guided process." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/a547d7d5-2f38-45be-a6b3-0cb3a5970104/id-preview-d3629470--1ac88ab5-f229-49b9-8991-1cbfd6af8934.lovable.app-1779739917987.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/a547d7d5-2f38-45be-a6b3-0cb3a5970104/id-preview-d3629470--1ac88ab5-f229-49b9-8991-1cbfd6af8934.lovable.app-1779739917987.png" },
+      {
+        name: "description",
+        content:
+          "PAUSA helps users make informed purchasing decisions with a quick, guided process.",
+      },
+      {
+        property: "og:description",
+        content:
+          "PAUSA helps users make informed purchasing decisions with a quick, guided process.",
+      },
+      {
+        name: "twitter:description",
+        content:
+          "PAUSA helps users make informed purchasing decisions with a quick, guided process.",
+      },
+      {
+        property: "og:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/a547d7d5-2f38-45be-a6b3-0cb3a5970104/id-preview-d3629470--1ac88ab5-f229-49b9-8991-1cbfd6af8934.lovable.app-1779739917987.png",
+      },
+      {
+        name: "twitter:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/a547d7d5-2f38-45be-a6b3-0cb3a5970104/id-preview-d3629470--1ac88ab5-f229-49b9-8991-1cbfd6af8934.lovable.app-1779739917987.png",
+      },
       { name: "twitter:card", content: "summary_large_image" },
       { property: "og:type", content: "website" },
     ],
@@ -81,7 +99,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: PausaErrorComponent,
 });
 
-
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
@@ -101,6 +118,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <UmamiScript />
       <Outlet />
     </QueryClientProvider>
   );

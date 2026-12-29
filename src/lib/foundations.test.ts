@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { analyticsEventSchema } from "./analytics-events.ts";
 import {
+  ADMIN_RULES,
   AI_RULES,
+  DECISION_RULES,
   DEEP_CHECK_AI_CALLS,
+  FEEDBACK_RULES,
   chargeLimit,
   isRateLimited,
   rateLimitMessage,
@@ -37,6 +40,10 @@ const tenMinutes = AI_RULES.find((rule) => rule.id === "tenMinutes");
 const day = AI_RULES.find((rule) => rule.id === "day");
 assert.ok(minute && tenMinutes && day);
 assert.equal(DEEP_CHECK_AI_CALLS, 5);
+assert.equal(DECISION_RULES[0]?.limit, 20);
+assert.equal(FEEDBACK_RULES[0]?.limit, 20);
+assert.equal(ADMIN_RULES[0]?.limit, 5);
+assert.equal(DECISION_RULES[0]?.windowMs, 60_000);
 assert.ok(minute.limit >= 5 * DEEP_CHECK_AI_CALLS, "at least 5 full deep checks per minute");
 assert.ok(day.limit >= 40 * DEEP_CHECK_AI_CALLS, "at least 40 full deep checks per day");
 

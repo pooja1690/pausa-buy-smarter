@@ -2,10 +2,16 @@ import "@tanstack/react-start/server-only";
 
 import { getRequestHeader, getRequestIP } from "@tanstack/react-start/server";
 import {
+  ADMIN_ISOLATE_RULES,
+  ADMIN_RULES,
   AI_ISOLATE_RULES,
   AI_RULES,
   ANALYTICS_ISOLATE_RULES,
   ANALYTICS_RULES,
+  DECISION_ISOLATE_RULES,
+  DECISION_RULES,
+  FEEDBACK_ISOLATE_RULES,
+  FEEDBACK_RULES,
   chargeLimit,
   isBucket,
   type Bucket,
@@ -146,10 +152,30 @@ function worst(decisions: LimitDecision[]): LimitDecision {
   };
 }
 
-export async function enforceLimit(scope: "ai" | "analytics"): Promise<LimitDecision> {
+export async function enforceLimit(
+  scope: "ai" | "analytics" | "decision" | "feedback" | "admin",
+): Promise<LimitDecision> {
   const now = Date.now();
-  const rules = scope === "ai" ? AI_RULES : ANALYTICS_RULES;
-  const isolateRules = scope === "ai" ? AI_ISOLATE_RULES : ANALYTICS_ISOLATE_RULES;
+  const rules =
+    scope === "ai"
+      ? AI_RULES
+      : scope === "analytics"
+        ? ANALYTICS_RULES
+        : scope === "admin"
+          ? ADMIN_RULES
+          : scope === "feedback"
+            ? FEEDBACK_RULES
+            : DECISION_RULES;
+  const isolateRules =
+    scope === "ai"
+      ? AI_ISOLATE_RULES
+      : scope === "analytics"
+        ? ANALYTICS_ISOLATE_RULES
+        : scope === "admin"
+          ? ADMIN_ISOLATE_RULES
+          : scope === "feedback"
+            ? FEEDBACK_ISOLATE_RULES
+            : DECISION_ISOLATE_RULES;
   const decisions: LimitDecision[] = [];
 
   const key = await clientKey(scope);
