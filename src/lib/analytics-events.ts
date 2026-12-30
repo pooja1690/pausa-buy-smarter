@@ -25,8 +25,7 @@ export const ANALYTICS_EVENT_NAMES = [
   "needs_more_detail_shown",
   "ambiguity_shown",
   "ambiguity_choice",
-  "interpretation_edit",
-  "price_edit",
+  "start_over_tap",
   "question_answered",
   "questions_abandoned",
   "verdict_shown",
@@ -95,8 +94,13 @@ export const analyticsEventSchema = z.discriminatedUnion("name", [
       source: sourceField,
     })
     .strict(),
-  z.object({ name: z.literal("interpretation_edit"), source: sourceField }).strict(),
-  z.object({ name: z.literal("price_edit"), source: sourceField }).strict(),
+  z
+    .object({
+      name: z.literal("start_over_tap"),
+      index: countField,
+      source: sourceField,
+    })
+    .strict(),
   z
     .object({
       name: z.literal("question_answered"),
