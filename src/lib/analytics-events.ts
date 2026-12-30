@@ -40,6 +40,7 @@ export const ANALYTICS_EVENT_NAMES = [
   "privacy_open",
   "ai_fallback",
   "rate_limited_shown",
+  "page_unreadable_shown",
 ] as const;
 
 export const analyticsEventSchema = z.discriminatedUnion("name", [
@@ -119,6 +120,8 @@ export const analyticsEventSchema = z.discriminatedUnion("name", [
       category: routeCategoryField,
       question_count: countField,
       seconds_to_verdict: secondsField,
+      materials_found: z.boolean().optional(),
+      synthetic_share_bucket: z.enum(["none", "low", "mid", "high"]).optional(),
       source: sourceField,
     })
     .strict(),
@@ -154,6 +157,7 @@ export const analyticsEventSchema = z.discriminatedUnion("name", [
     })
     .strict(),
   z.object({ name: z.literal("rate_limited_shown"), source: sourceField }).strict(),
+  z.object({ name: z.literal("page_unreadable_shown"), source: sourceField }).strict(),
 ]);
 
 export type AnalyticsEvent = z.infer<typeof analyticsEventSchema>;
