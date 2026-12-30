@@ -99,8 +99,8 @@ function PrivacyPage() {
           <p className="text-sm font-light leading-relaxed">
             We count how a check moves along, not what you typed. That includes the kind of request,
             whether a price was already there, Buy, Wait, or Skip, which question you reached,
-            whether you left early, whether you said the verdict was right, and whether you opened
-            history or this page.
+            whether you left early or started over, whether you said the verdict was right, and
+            whether you opened history or this page.
           </p>
           <p className="text-sm font-light leading-relaxed">
             We do not send the words you typed, your answers, or what you wrote when something was

@@ -168,12 +168,11 @@ function PausaApp() {
   const sourceRef = useRef<"web" | "extension">("web");
   const fromChipRef = useRef(false);
   const promptRef = useRef("");
-  const readingRef = useRef({ interpretation: null as string | null, edited: false });
+  const readingRef = useRef({ interpretation: null as string | null });
   const labelRef = useRef<"quick" | "standard">("standard");
-  const editPendingRef = useRef(false);
   const resolvedReadingRef = useRef<{ item: string; line: string; kind: ReadingKind } | null>(null);
   const startedAtRef = useRef(0);
-  const priceEditSent = useRef(false);
+  const [searchNote, setSearchNote] = useState<string | null>(null);
   const quizRef = useRef({ live: false, index: 0, total: 0, sent: false });
   const priceRef = useRef("");
   const materialLineRef = useRef("");
@@ -192,7 +191,6 @@ function PausaApp() {
 
   function noteFrontDoor(category: RouteLabel, hasPrice: boolean) {
     startedAtRef.current = Date.now();
-    priceEditSent.current = false;
     record({
       name: "front_door_submit",
       category,
@@ -220,14 +218,6 @@ function PausaApp() {
     quiz.sent = true;
     quiz.live = false;
     record({ name: "questions_abandoned", last_index: quiz.index, total: quiz.total });
-  }
-
-  function changePrice(value: string) {
-    if (!priceEditSent.current && value !== price) {
-      priceEditSent.current = true;
-      record({ name: "price_edit" });
-    }
-    setPrice(value);
   }
 
   function showLimited(message: string, next: Step) {
@@ -398,12 +388,10 @@ function PausaApp() {
   }
 
   function applyRoute(result: RouteResult, round: 1 | 2) {
-    const edited = editPendingRef.current;
     const chosen = resolvedReadingRef.current;
-    editPendingRef.current = false;
     resolvedReadingRef.current = null;
     disarmQuiz();
-    const followUp = edited || chosen != null;
+    const followUp = chosen != null;
     if (round === 1 && !followUp) noteFrontDoor(result.label, priceKnown(result.price));
     if (result.label === "blocked" || result.label === "self_harm") {
       showSafety(result.label);
@@ -433,7 +421,7 @@ function PausaApp() {
     if (phrase && result.label !== "routine_essential") setItem(phrase);
     if (result.price != null) setPrice(String(result.price));
     const line = chosen?.line ?? result.interpretation;
-    readingRef.current = { interpretation: line, edited: edited || chosen != null };
+    readingRef.current = { interpretation: line };
     setInterpretation(line);
     setAmbiguity(chosen ? null : result.ambiguity);
     setReadingKind(chosen?.kind ?? "plain");
@@ -473,16 +461,13 @@ function PausaApp() {
     record({ name: "ambiguity_choice", choice_index: choice.id === "real" ? 1 : 0 });
     const line = interpretationLine(choice.item, currentPrice(), choice.note);
     resolvedReadingRef.current = { item: choice.item, line, kind: choice.kind };
+    setSearchNote(choice.note);
     void startRoute(choice.item, currentPrice() ?? undefined, 1, undefined, true);
   }
 
-  function editReading(next: string) {
-    const noun = next.trim().slice(0, 200);
-    if (!noun) return;
-    record({ name: "interpretation_edit" });
-    editPendingRef.current = true;
-    resolvedReadingRef.current = null;
-    void startRoute(noun, currentPrice() ?? undefined, 1, undefined, true);
+  function startOver(index: number) {
+    record({ name: "start_over_tap", index });
+    reset();
   }
 
   function anonId(): string {
@@ -521,7 +506,7 @@ function PausaApp() {
         price: currentPrice(),
         routerCategory: snapshot.category,
         interpretation: readingRef.current.interpretation,
-        interpretationEdited: readingRef.current.edited,
+        interpretationEdited: false,
         qa: snapshot.qa,
         verdict: snapshot.verdict,
         score: snapshot.score,
@@ -577,13 +562,11 @@ function PausaApp() {
         },
       });
       if (isRateLimited(routed)) {
-        editPendingRef.current = false;
         resolvedReadingRef.current = null;
         showLimited(routed.message, round === 2 ? "clarify" : "entry");
         return;
       }
       if (isSafetyStop(routed)) {
-        editPendingRef.current = false;
         resolvedReadingRef.current = null;
         showSafety(routed.safety, round === 1 && !keepOriginal);
         return;
@@ -591,7 +574,6 @@ function PausaApp() {
       applyRoute(routed, round);
     } catch {
       if (localHit) {
-        editPendingRef.current = false;
         resolvedReadingRef.current = null;
         showSafety(localHit, round === 1 && !keepOriginal);
       } else applyRoute(fallbackRoute(trimmed, priceHint), round);
@@ -913,6 +895,7 @@ function PausaApp() {
   }
 
   function reset() {
+    abandonQuiz();
     setStep("entry");
     setItem("");
     setPrice("");
@@ -933,11 +916,19 @@ function PausaApp() {
     setAmbiguity(null);
     setReadingKind("plain");
     setLogId(null);
-    readingRef.current = { interpretation: null, edited: false };
+    readingRef.current = { interpretation: null };
+    resolvedReadingRef.current = null;
+    setSearchNote(null);
+    setPageUnreadable(false);
     fromChipRef.current = false;
     startedAtRef.current = 0;
-    priceEditSent.current = false;
-    abandonQuiz();
+    promptRef.current = "";
+    priceRef.current = "";
+    materialLineRef.current = "";
+    materialAboutRef.current = "";
+    materialRef.current = null;
+    answerLabelsRef.current = [];
+    quizRef.current = { live: false, index: 0, total: 0, sent: true };
   }
 
   function goBack() {
@@ -1086,11 +1077,8 @@ function PausaApp() {
           onAnswer={answer}
           choices={questions[qIndex] === MATERIALS_ASK ? MATERIALS_CHOICES : undefined}
           onBack={goBack}
-          price={qIndex === 0 ? price : undefined}
-          onPrice={qIndex === 0 ? changePrice : undefined}
-          interpretation={interpretation}
-          itemNoun={item}
-          onEditInterpretation={editReading}
+          searched={searchedLine(promptRef.current || item, price, searchNote)}
+          onStartOver={() => startOver(qIndex)}
           modeSwitch={
             qIndex === 0 ? <ModeSwitch current={routeLabel} onPick={pickMode} /> : undefined
           }
@@ -1112,6 +1100,8 @@ function PausaApp() {
           prompt={deepQuestions[deepIndex]}
           onAnswer={answerDeep}
           onBack={goBackDeep}
+          searched={searchedLine(promptRef.current || item, price, searchNote)}
+          onStartOver={() => startOver(deepIndex)}
           deep
         />
       )}
@@ -1626,57 +1616,29 @@ function PriceField({ price, onPrice }: { price: string; onPrice: (value: string
   );
 }
 
-function GotItLine({
-  line,
-  item,
-  onEdit,
-}: {
-  line: string;
-  item: string;
-  onEdit: (next: string) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(item);
-  if (editing) {
-    return (
-      <form
-        className="mb-4 space-y-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = draft.trim();
-          if (next) onEdit(next);
-          setEditing(false);
-        }}
-      >
-        <input
-          value={draft}
-          maxLength={200}
-          onChange={(event) => setDraft(event.target.value)}
-          aria-label="What is it?"
-          className="w-full rounded-[16px] bg-white border border-border px-5 py-4 text-base text-foreground outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/10"
-        />
-        <button
-          type="submit"
-          className="min-h-10 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground"
-        >
-          Update questions
-        </button>
-      </form>
-    );
-  }
+function searchedLine(query: string, price: string, note: string | null): string {
+  const trimmed = query.trim();
+  const amount = Number(price);
+  const priceInQuery = /(?:\$|€|£)\s*\d/.test(trimmed);
+  const noteText = note ? ` (${note})` : "";
+  const priceText =
+    !priceInQuery && Number.isFinite(amount) && amount > 0
+      ? ` · $${amount.toLocaleString("en-US")}`
+      : "";
+  return `You searched: ${trimmed}${noteText}${priceText}`;
+}
+
+function SearchedLine({ line, onStartOver }: { line: string; onStartOver: () => void }) {
   return (
     <p className="mb-4 text-sm font-light leading-relaxed text-foreground">
-      Got it: {line}
+      {line}
       <span className="text-border"> · </span>
       <button
         type="button"
-        onClick={() => {
-          setDraft(item);
-          setEditing(true);
-        }}
+        onClick={onStartOver}
         className="inline-flex min-h-10 items-center underline underline-offset-4"
       >
-        Edit
+        Start over
       </button>
     </p>
   );
@@ -1815,11 +1777,8 @@ function QuestionScreen({
   choices,
   onBack,
   deep = false,
-  price,
-  onPrice,
-  interpretation,
-  itemNoun,
-  onEditInterpretation,
+  searched,
+  onStartOver,
   modeSwitch,
 }: {
   index: number;
@@ -1829,11 +1788,8 @@ function QuestionScreen({
   choices?: { label: string; score: Choice }[];
   onBack: () => void;
   deep?: boolean;
-  price?: string;
-  onPrice?: (value: string) => void;
-  interpretation?: string | null;
-  itemNoun?: string;
-  onEditInterpretation?: (next: string) => void;
+  searched?: string;
+  onStartOver?: () => void;
   modeSwitch?: React.ReactNode;
 }) {
   return (
@@ -1867,10 +1823,7 @@ function QuestionScreen({
         </p>
 
         <h2 className="text-3xl leading-snug mb-8 font-regular text-foreground">{prompt}</h2>
-        {interpretation && onEditInterpretation ? (
-          <GotItLine line={interpretation} item={itemNoun ?? ""} onEdit={onEditInterpretation} />
-        ) : null}
-        {onPrice ? <PriceField price={price ?? ""} onPrice={onPrice} /> : null}
+        {searched && onStartOver ? <SearchedLine line={searched} onStartOver={onStartOver} /> : null}
         {modeSwitch}
 
         <div className="space-y-3 mt-auto">
