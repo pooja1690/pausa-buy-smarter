@@ -1,12 +1,48 @@
 {
-  "updatedAt": "2026-12-29",
+  "updatedAt": "2026-12-30",
   "examples": [
     {
       "text": "$4 Anthropologie viral glass, 75% off",
       "category": "quick"
     },
     {
-      "text": "$85 Chefman 10-qt air fryer for 2027 meal prep",
+      "text": "$35 '67' crewneck for New Year's Eve",
+      "category": "quick"
+    },
+    {
+      "text": "$25 resistance band set for a 2027 home workout",
+      "category": "quick"
+    },
+    {
+      "text": "$35 portable blender for morning smoothies",
+      "category": "quick"
+    },
+    {
+      "text": "$30 glass meal-prep containers for January",
+      "category": "quick"
+    },
+    {
+      "text": "$20 weighted sleep mask for better sleep",
+      "category": "quick"
+    },
+    {
+      "text": "$20 undated planner to plan my 2027",
+      "category": "quick"
+    },
+    {
+      "text": "$13 Vanicream moisturizer everyone is restocking",
+      "category": "quick"
+    },
+    {
+      "text": "$40 Renpho smart scale for New Year goals",
+      "category": "quick"
+    },
+    {
+      "text": "$81 Lola blanket, 35% off",
+      "category": "quick"
+    },
+    {
+      "text": "$70 heated vest for cold commutes",
       "category": "quick"
     },
     {
@@ -14,55 +50,31 @@
       "category": "quick"
     },
     {
-      "text": "$37 water flosser marked down from $50",
+      "text": "$100 adjustable dumbbells for my apartment",
       "category": "quick"
     },
     {
-      "text": "$60 MasterClass year for New Year goals",
+      "text": "Lululemon winter sale leggings, up to 60% off",
       "category": "quick"
     },
     {
-      "text": "$100 compression leg massager, half off",
-      "category": "quick"
-    },
-    {
-      "text": "Halara flare pants everyone on TikTok is wearing",
-      "category": "quick"
-    },
-    {
-      "text": "Automatic cat water fountain from TikTok",
-      "category": "quick"
-    },
-    {
-      "text": "Coquette MagSafe phone case trending on TikTok",
-      "category": "quick"
-    },
-    {
-      "text": "Rosemary rice water hair spray going viral",
-      "category": "quick"
-    },
-    {
-      "text": "Flip-screen digital camera for 2027 photo dumps",
-      "category": "quick"
-    },
-    {
-      "text": "$120 On running shoes marked down from $170",
+      "text": "$230 Roku 55-inch QLED TV for my bedroom",
       "category": "standard"
     },
     {
-      "text": "$200 HP 14-inch laptop for school",
+      "text": "Apple Watch Series 12 at $100 off for 2027 fitness",
       "category": "standard"
     },
     {
-      "text": "$247 Google TV projector for dorm movie nights",
+      "text": "$305 Whoop 5.0 band, $54 off",
       "category": "standard"
     },
     {
-      "text": "$330 KitchenAid Artisan mixer, $130 off",
+      "text": "$160 Marcy exercise bike for a home gym",
       "category": "standard"
     },
     {
-      "text": "$347 Coach bag, 30% off after Christmas",
+      "text": "$347 Coach Brooklyn bag, 30% off",
       "category": "standard"
     },
     {
@@ -70,27 +82,23 @@
       "category": "standard"
     },
     {
-      "text": "$950 ASUS RTX 5050 gaming laptop, $900 off",
-      "category": "standard"
-    },
-    {
       "text": "$1,400 LG 65-inch C6 OLED, $1,300 off",
       "category": "standard"
     },
     {
-      "text": "Oura Ring for 2027 sleep goals",
-      "category": "standard"
-    },
-    {
-      "text": "LG C6 OLED vs $630 TCL 85-inch TV",
+      "text": "$25 Fire TV Stick 4K vs $50 Fire TV Stick 4K Max",
       "category": "compare"
     },
     {
-      "text": "Levoit vs Dyson air purifier for my apartment",
+      "text": "Whoop 5.0 vs Apple Watch Series 12 for fitness",
       "category": "compare"
     },
     {
       "text": "$1,200 January ski weekend in Colorado for two",
+      "category": "plan"
+    },
+    {
+      "text": "$500 New Year's Eve party for 20 at home",
       "category": "plan"
     }
   ]
