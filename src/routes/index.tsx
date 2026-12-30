@@ -52,6 +52,7 @@ import {
   MATERIALS_ASK,
   MATERIALS_CHOICES,
   marketingNote,
+  materialsExplanation,
   nudgeForMaterials,
   parseComposition,
   readingFromShopper,
@@ -710,7 +711,10 @@ function PausaApp() {
     } catch {
       /* keep fallback */
     }
-    if (note && !explanation.includes(note)) explanation = `${note} ${explanation}`.slice(0, 240);
+    const fabricLine = materialRef.current ? materialsExplanation(materialRef.current, note) : null;
+    if (fabricLine && !explanation.includes(fabricLine)) {
+      explanation = `${fabricLine} ${explanation}`.slice(0, 240);
+    }
     setLimitMessage(null);
     const id = crypto.randomUUID();
     const estUses = estimateUses(allAnswers[0]);
@@ -846,7 +850,10 @@ function PausaApp() {
     } catch {
       /* keep fallback */
     }
-    if (note && !explanation.includes(note)) explanation = `${note} ${explanation}`.slice(0, 600);
+    const fabricLine = materialRef.current ? materialsExplanation(materialRef.current, note) : null;
+    if (fabricLine && !explanation.includes(fabricLine)) {
+      explanation = `${fabricLine} ${explanation}`.slice(0, 600);
+    }
     setLimitMessage(null);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
     remember({

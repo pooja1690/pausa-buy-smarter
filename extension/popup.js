@@ -129,17 +129,31 @@ function extractInPage() {
       if (p) { price = p; break; }
     }
   }
+  if (price == null) {
+    const heading = document.querySelector("h1");
+    const nearby = clean((heading?.parentElement?.innerText || document.body?.innerText || "").slice(0, 500));
+    const shown = nearby.match(/(?:\$|€|£)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})?)/);
+    if (shown) price = parsePriceNumber(shown[1]);
+  }
+  const fibers = "cotton|wool|merino|mohair|cashmere|alpaca|silk|linen|hemp|ramie|angora|camel|yak|llama|bamboo|polyester|nylon|polyamide|acrylic|spandex|elastane|lycra|polypropylene|polyurethane|olefin|viscose|rayon|modal|lyocell|tencel|cupro|acetate";
+  const piece = "\\d+(?:\\.\\d+)?\\s*%\\s*(?:" + fibers + ")\\b";
+  const list = piece + "(?:\\s*(?:\\/|,|and)?\\s*" + piece + "){0,7}";
+  const readComposition = (page) => {
+    const labeled = page.match(new RegExp("\\b(?:materials?|composition|fabric)\\s*[:\\-]?\\s*(" + list + ")", "i"));
+    const listed = page.match(new RegExp("(" + list + ")", "i"));
+    const single = page.match(new RegExp("\\b(100\\s*%\\s*(?:" + fibers + "))\\b", "i"));
+    const raw = labeled?.[1] || (listed && (listed[1].match(new RegExp(piece, "gi")) || []).length > 1 ? listed[1] : "") || single?.[1] || "";
+    if (!raw) return "";
+    return [...raw.matchAll(new RegExp("(\\d+(?:\\.\\d+)?)\\s*%\\s*(" + fibers + ")\\b", "gi"))]
+      .map((part) => part[1] + "% " + part[2])
+      .join(" / ");
+  };
   let material = "";
   if (typeof ld?.material === "string") material = clean(ld.material);
   else if (Array.isArray(ld?.material)) material = clean(ld.material.filter((part) => typeof part === "string").join(" / "));
-  if (!material) {
-    const page = clean(document.body?.innerText || "");
-    const labeled = page.match(/\bmaterials?\s*[:\-]\s*((?:\d+(?:\.\d+)?\s*%\s*[A-Za-z][A-Za-z -]{1,24}\s*(?:\/|,|and)?\s*){1,8})/i);
-    if (labeled) {
-      const parts = [...labeled[1].matchAll(/(\d+(?:\.\d+)?)\s*%\s*([A-Za-z]+)/g)].map((part) => part[1] + "% " + part[2]);
-      material = parts.join(" / ");
-    }
-  }
+  if (material) material = readComposition(material) || material;
+  if (!material) material = readComposition(clean(document.body?.innerText || ""));
+  if (!material) material = readComposition(clean(document.body?.textContent || ""));
   const about = clean(ld?.description || metaContent(['meta[name="description"]','meta[property="og:description"]'])).slice(0, 180);
   return { title, price, material: material.slice(0, 180), about, url: location.href };
 }

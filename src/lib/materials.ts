@@ -149,6 +149,19 @@ export function parseComposition(text: string): MaterialReading | null {
   return { ...reading, summary: summarizeReading(reading) };
 }
 
+const FIBER_WORDS = Object.keys(CLOTHING_FIBERS)
+  .sort((a, b) => b.length - a.length)
+  .join("|");
+const COMPOSITION_PIECE = `\\d+(?:\\.\\d+)?\\s*%\\s*(?:${FIBER_WORDS})\\b`;
+const COMPOSITION_LIST = `${COMPOSITION_PIECE}(?:\\s*(?:\\/|,|and)?\\s*${COMPOSITION_PIECE}){0,7}`;
+
+function formatComposition(raw: string): string | null {
+  const parts = [...raw.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*%\\s*(${FIBER_WORDS})\\b`, "gi"))].map(
+    (part) => `${part[1]}% ${part[2]}`,
+  );
+  return parts.length > 0 ? parts.join(" / ") : null;
+}
+
 export function extractMaterialLine(htmlOrText: string): string | null {
   const text = htmlOrText
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -157,30 +170,41 @@ export function extractMaterialLine(htmlOrText: string): string | null {
     .replace(/&nbsp;/g, " ")
     .replace(/\s+/g, " ");
   const labeled = text.match(
-    /\bmaterials?\s*[:\-]\s*((?:\d+(?:\.\d+)?\s*%\s*[A-Za-z][A-Za-z -]{1,24}\s*(?:\/|,|and)?\s*){1,8})/i,
+    new RegExp(
+      `\\b(?:materials?|composition|fabric)\\s*[:\\-]?\\s*(${COMPOSITION_LIST})`,
+      "i",
+    ),
   );
-  const raw = labeled?.[1] ?? text.match(
-    /((?:\d+(?:\.\d+)?\s*%\s*[A-Za-z][A-Za-z -]{1,24}\s*(?:\/|,)\s*){1,7}\d+(?:\.\d+)?\s*%\s*[A-Za-z][A-Za-z -]{1,24})/i,
-  )?.[1];
-  if (!raw) return null;
-  const parts = [...raw.matchAll(/(\d+(?:\.\d+)?)\s*%\s*([A-Za-z]+)/g)].map(
-    (part) => `${part[1]}% ${part[2]}`,
-  );
-  return parts.length > 0 ? parts.join(" / ") : null;
+  const listed = text.match(new RegExp(`(${COMPOSITION_LIST})`, "i"));
+  const single = text.match(new RegExp(`\\b(100\\s*%\\s*(?:${FIBER_WORDS}))\\b`, "i"));
+  const raw = labeled?.[1] ?? (listed && listed[1].match(new RegExp(COMPOSITION_PIECE, "gi"))?.length !== 1 ? listed[1] : null) ?? single?.[1];
+  return raw ? formatComposition(raw) : null;
+}
+
+export function materialsExplanation(reading: MaterialReading, note: string | null): string {
+  if (note) return note;
+  const fibers = reading.fibers.map((fiber) => `${fiber.percent}% ${fiber.name}`).join(", ");
+  return fibers ? `${fibers}. ${reading.summary}.` : `${reading.summary}.`;
 }
 
 export function marketingNote(marketing: string, reading: MaterialReading): string | null {
   const lower = marketing.toLowerCase();
-  const claimed = MARKETED.find((fiber) => new RegExp(`\\b${fiber}\\b`, "i").test(lower));
-  if (!claimed) return null;
-  const actual = reading.fibers
-    .filter((fiber) => fiber.name.includes(claimed))
-    .reduce((total, fiber) => total + fiber.percent, 0);
-  if (actual >= 50) return null;
-  const only = actual > 0 ? `only ${roundShare(actual)}% ${claimed}` : `no ${claimed} in the material list`;
-  const synthetic =
-    reading.synthetic > 0 ? ` and ${reading.synthetic}% synthetic` : "";
-  return `Marketed as ${claimed}, but ${only}${synthetic}.`;
+  const named = MARKETED.filter((fiber) => new RegExp(`\\b${fiber}\\b`, "i").test(lower));
+  if (named.length === 0) return null;
+  const shares = named.map((fiber) => ({
+    fiber,
+    actual: reading.fibers
+      .filter((item) => item.name.includes(fiber))
+      .reduce((total, item) => total + item.percent, 0),
+  }));
+  if (shares.some((share) => share.actual >= 50)) return null;
+  const claimed = shares[0];
+  const only =
+    claimed.actual > 0
+      ? `only ${roundShare(claimed.actual)}% ${claimed.fiber}`
+      : `no ${claimed.fiber} in the material list`;
+  const synthetic = reading.synthetic > 0 ? ` and ${reading.synthetic}% synthetic` : "";
+  return `Marketed as ${claimed.fiber}, but ${only}${synthetic}.`;
 }
 
 export function readingFromShopper(

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   extractMaterialLine,
   marketingNote,
+  materialsExplanation,
   nudgeForMaterials,
   parseComposition,
   weaveQuestions,
@@ -57,5 +58,27 @@ const woven = weaveQuestions(
 assert.equal(woven[0], "This sweater is 65% synthetic. Would you still pay $295?");
 assert.equal(woven[1], "Would you pay $295 if it had no logo?");
 assert.equal(woven.length, 4);
+
+const lvHtml = readFileSync(
+  new URL("./fixtures/lv-monogram-surplus-pullover.html", import.meta.url),
+  "utf8",
+);
+const lvLine = extractMaterialLine(lvHtml);
+assert.equal(lvLine, "90% wool / 10% cashmere");
+const lv = parseComposition(lvLine ?? "");
+assert.equal(lv?.natural, 100);
+assert.equal(lv?.synthetic, 0);
+assert.equal(lv?.semi, 0);
+assert.equal(materialsExplanation(lv!, null), "90% wool, 10% cashmere. 100% natural.");
+assert.equal(
+  marketingNote(
+    "Monogram Surplus Pullover. This soft wool-cashmere blend pullover",
+    lv!,
+  ),
+  null,
+);
+assert.equal(extractMaterialLine("<details><summary>Product details</summary><p>Composition: 90% wool 10% cashmere</p></details>"), "90% wool / 10% cashmere");
+assert.equal(extractMaterialLine("100% wool"), "100% wool");
+assert.equal(extractMaterialLine("Save 20% off today"), null);
 
 console.log("materials tests passed");
