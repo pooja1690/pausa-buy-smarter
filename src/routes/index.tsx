@@ -60,6 +60,7 @@ import {
   weaveQuestions,
   type MaterialReading,
 } from "@/lib/materials";
+import { isUnreadablePage, UNREADABLE_NOTE } from "@/lib/page-read";
 import {
   TRENDING_EXAMPLES,
   initialTrendingChips,
@@ -134,6 +135,7 @@ function PausaApp() {
 
   const [item, setItem] = useState("");
   const [price, setPrice] = useState("");
+  const [pageUnreadable, setPageUnreadable] = useState(false);
   const [sourcePrompt, setSourcePrompt] = useState("");
   const [routeLabel, setRouteLabel] = useState<RouteLabel | null>(null);
   const [clarifyQuestion, setClarifyQuestion] = useState("");
@@ -244,6 +246,7 @@ function PausaApp() {
     const qPrice = params.get("price");
     const qMaterial = params.get("material");
     const qAbout = params.get("about");
+    const qUnreadable = params.get("unreadable") === "1";
     if (qMaterial) materialLineRef.current = qMaterial.slice(0, 180);
     if (qAbout) materialAboutRef.current = qAbout.slice(0, 180);
     const qEmbed = params.get("embed") === "1";
@@ -252,7 +255,20 @@ function PausaApp() {
     rememberAnalyticsSource(sourceRef.current);
     let nextItem = "";
     let nextPrice = "";
-    if (qItem) {
+    const blockedItem =
+      !!qItem &&
+      isUnreadablePage({
+        title: qItem,
+        heading: qItem,
+        text: qItem,
+        price: null,
+        material: "",
+        hasProductSchema: false,
+      });
+    if (qUnreadable || blockedItem) {
+      setPageUnreadable(true);
+      record({ name: "page_unreadable_shown" });
+    } else if (qItem) {
       nextItem = qItem.slice(0, 200);
       setItem(nextItem);
     }
@@ -266,18 +282,19 @@ function PausaApp() {
     }
     if (qEmbed) setEmbed(true);
     // Clean URL
-    if (qItem || qPrice || qMaterial || qAbout) {
+    if (qItem || qPrice || qMaterial || qAbout || qUnreadable) {
       params.delete("item");
       params.delete("price");
       params.delete("material");
       params.delete("about");
+      params.delete("unreadable");
       params.delete("autostart");
       const q = params.toString();
       const newUrl = window.location.pathname + (q ? `?${q}` : "") + window.location.hash;
       window.history.replaceState({}, "", newUrl);
     }
     // Autostart questionnaire if requested and we have an item
-    if (nextItem.trim()) {
+    if (nextItem.trim() && !qUnreadable && !blockedItem) {
       setTimeout(() => {
         autostartRef.current?.(nextItem, nextPrice);
       }, 0);
@@ -993,6 +1010,9 @@ function PausaApp() {
           }}
           error={limitMessage ?? validationError}
           submitting={validating}
+          notice={pageUnreadable ? UNREADABLE_NOTE : null}
+          price={pageUnreadable ? price : undefined}
+          onPrice={pageUnreadable ? setPrice : undefined}
         />
       )}
 
@@ -1407,6 +1427,9 @@ function EntryScreen({
   onChip,
   error,
   submitting,
+  notice,
+  price,
+  onPrice,
 }: {
   item: string;
   setItem: (s: string) => void;
@@ -1414,6 +1437,9 @@ function EntryScreen({
   onChip: (text: string) => void;
   error: string | null;
   submitting: boolean;
+  notice?: string | null;
+  price?: string;
+  onPrice?: (value: string) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -1464,6 +1490,7 @@ function EntryScreen({
       <h1 className="text-4xl leading-tight mb-10 font-semibold">
         What do you need help deciding?
       </h1>
+      {notice ? <p className="mb-6 text-sm font-light leading-relaxed text-foreground">{notice}</p> : null}
 
       <form
         onSubmit={(e) => {
@@ -1495,6 +1522,7 @@ function EntryScreen({
             </p>
           )}
         </div>
+        {onPrice ? <PriceField price={price ?? ""} onPrice={onPrice} /> : null}
         {chips.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {chips.map((example) => (

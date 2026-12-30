@@ -16,6 +16,8 @@ const APP_URL = "https://askpausa.com/";
 let fullItemTitle = "";
 let materialLine = "";
 let materialAbout = "";
+let pageUnreadable = false;
+const PAGE_NOTE = "We couldn't read this page. Type what you're looking at and the price.";
 
 async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -155,7 +157,20 @@ function extractInPage() {
   if (!material) material = readComposition(clean(document.body?.innerText || ""));
   if (!material) material = readComposition(clean(document.body?.textContent || ""));
   const about = clean(ld?.description || metaContent(['meta[name="description"]','meta[property="og:description"]'])).slice(0, 180);
-  return { title, price, material: material.slice(0, 180), about, url: location.href };
+  const heading = clean(document.querySelector("h1")?.textContent || "");
+  const pageText = clean(`${document.title} ${heading} ${document.body?.innerText || ""}`).slice(0, 2000);
+  const blocked = /access denied|accès refusé|just a moment|verify you are human|attention required|pardon our interruption|checking your browser|enable javascript and cookies|captcha|cloudflare|akamai|perimeterx|datadome|cf-challenge|bot detection/i.test(pageText)
+    || (/\b403\b/.test(pageText) && /\b(forbidden|denied|error)\b/i.test(pageText));
+  const hasProductSchema = !!ld || !!document.querySelector('[itemprop="price"], meta[property="product:price:amount"]');
+  const unreadable = blocked || (!price && !material && !hasProductSchema && !clean(title));
+  return {
+    title: unreadable ? "" : title,
+    price: unreadable ? null : price,
+    material: unreadable ? "" : material.slice(0, 180),
+    about: unreadable ? "" : about,
+    unreadable,
+    url: location.href,
+  };
 }
 
 async function getProduct(tab) {
@@ -248,6 +263,8 @@ function buildOpenUrl() {
   if (item) {
     url.searchParams.set("item", item);
     url.searchParams.set("autostart", "1");
+  } else if (pageUnreadable) {
+    url.searchParams.set("unreadable", "1");
   }
   if (price) url.searchParams.set("price", price);
   if (materialLine) url.searchParams.set("material", materialLine.slice(0, 180));
@@ -297,10 +314,21 @@ async function refresh() {
   setSource(host);
 
   const product = await getProduct(tab);
-  if (product?.title && !itemEl.value) setItem(product.title.slice(0, 200));
-  if (product?.price != null && !priceEl.value) priceEl.value = String(product.price);
-  if (product?.material) materialLine = String(product.material).slice(0, 180);
-  if (product?.about) materialAbout = String(product.about).slice(0, 180);
+  pageUnreadable = !!product?.unreadable;
+  const lead = document.querySelector("p.lead");
+  if (pageUnreadable) {
+    setItem("");
+    priceEl.value = "";
+    materialLine = "";
+    materialAbout = "";
+    if (lead) lead.textContent = PAGE_NOTE;
+  } else {
+    if (lead) lead.textContent = "Confirm what you're buying — we'll do the rest.";
+    if (product?.title && !itemEl.value) setItem(product.title.slice(0, 200));
+    if (product?.price != null && !priceEl.value) priceEl.value = String(product.price);
+    if (product?.material) materialLine = String(product.material).slice(0, 180);
+    if (product?.about) materialAbout = String(product.about).slice(0, 180);
+  }
 
   const { mutedSites = {} } = await chrome.storage.local.get("mutedSites");
   const muted = !!mutedSites[host];
