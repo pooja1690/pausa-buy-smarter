@@ -49,6 +49,17 @@ import {
   type ReadingKind,
 } from "@/lib/interpret";
 import {
+  MATERIALS_ASK,
+  MATERIALS_CHOICES,
+  marketingNote,
+  nudgeForMaterials,
+  parseComposition,
+  readingFromShopper,
+  syntheticBucket,
+  weaveQuestions,
+  type MaterialReading,
+} from "@/lib/materials";
+import {
   TRENDING_EXAMPLES,
   initialTrendingChips,
   loadTrendingExamples,
@@ -161,6 +172,11 @@ function PausaApp() {
   const startedAtRef = useRef(0);
   const priceEditSent = useRef(false);
   const quizRef = useRef({ live: false, index: 0, total: 0, sent: false });
+  const priceRef = useRef("");
+  const materialLineRef = useRef("");
+  const materialAboutRef = useRef("");
+  const materialRef = useRef<MaterialReading | null>(null);
+  const answerLabelsRef = useRef<string[]>([]);
 
   function record(event: AnalyticsEvent) {
     void track({ data: { ...event, source: event.source ?? sourceRef.current } }).catch(() => {});
@@ -225,6 +241,10 @@ function PausaApp() {
     const params = new URLSearchParams(window.location.search);
     const qItem = params.get("item");
     const qPrice = params.get("price");
+    const qMaterial = params.get("material");
+    const qAbout = params.get("about");
+    if (qMaterial) materialLineRef.current = qMaterial.slice(0, 180);
+    if (qAbout) materialAboutRef.current = qAbout.slice(0, 180);
     const qEmbed = params.get("embed") === "1";
     const qAutostart = params.get("autostart") === "1";
     if (qEmbed || qAutostart || params.get("utm_source") === "ext") sourceRef.current = "extension";
@@ -239,14 +259,17 @@ function PausaApp() {
       const cleaned = qPrice.replace(/[^0-9.]/g, "");
       if (cleaned) {
         nextPrice = cleaned;
+        priceRef.current = cleaned;
         setPrice(cleaned);
       }
     }
     if (qEmbed) setEmbed(true);
     // Clean URL
-    if (qItem || qPrice) {
+    if (qItem || qPrice || qMaterial || qAbout) {
       params.delete("item");
       params.delete("price");
+      params.delete("material");
+      params.delete("about");
       params.delete("autostart");
       const q = params.toString();
       const newUrl = window.location.pathname + (q ? `?${q}` : "") + window.location.hash;
@@ -583,7 +606,13 @@ function PausaApp() {
     let qs: string[] = tailored.length === QUICK_COUNT ? tailored : FALLBACK_QUESTIONS;
     try {
       const r = await fetchQuestions({
-        data: { item: trimmed, count: QUICK_COUNT, interpretation: reading, kind },
+        data: {
+          item: trimmed,
+          count: QUICK_COUNT,
+          interpretation: reading,
+          kind,
+          materials: parseComposition(materialLineRef.current)?.summary ?? null,
+        },
       });
       if (isSafetyStop(r)) {
         showSafety(r.safety);
@@ -597,6 +626,16 @@ function PausaApp() {
     } catch {
       /* keep fallback; the server already counted ai_fallback */
     }
+    const priceNow = priceRef.current || price ? Number(priceRef.current || price) : NaN;
+    const parsed = parseComposition(materialLineRef.current);
+    materialRef.current = parsed;
+    qs = weaveQuestions(
+      qs,
+      `${trimmed} ${materialAboutRef.current}`,
+      parsed,
+      Number.isFinite(priceNow) && priceNow > 0 ? priceNow : null,
+    );
+    answerLabelsRef.current = [];
     if (trimmed) setItem(trimmed);
     record({ name: "verdict_started", label });
     setQuestions(qs);
@@ -640,10 +679,21 @@ function PausaApp() {
   async function finalizeQuick(allAnswers: Choice[]) {
     disarmQuiz();
     setStep("loading");
-    const { decision, score } = scoreAnswers(allAnswers);
+    const scored = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
+    const decision = nudgeForMaterials(
+      scored.decision,
+      materialRef.current,
+      priceNum != null && Number.isFinite(priceNum) ? priceNum : null,
+    );
+    const score = scored.score;
     const signals = buildSignals(item.trim(), questions, allAnswers, priceNum);
-    let explanation = fallbackExplanation(decision);
+    if (materialRef.current) signals.push(`Materials: ${materialRef.current.summary}`);
+    const note = materialRef.current
+      ? marketingNote(`${item} ${materialAboutRef.current}`, materialRef.current)
+      : null;
+    if (note) signals.push(note);
+    let explanation = note ?? fallbackExplanation(decision);
     try {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals },
@@ -660,6 +710,7 @@ function PausaApp() {
     } catch {
       /* keep fallback */
     }
+    if (note && !explanation.includes(note)) explanation = `${note} ${explanation}`.slice(0, 240);
     setLimitMessage(null);
     const id = crypto.randomUUID();
     const estUses = estimateUses(allAnswers[0]);
@@ -682,7 +733,7 @@ function PausaApp() {
       reason: explanation,
       qa: questions.map((question, index) => ({
         question,
-        answer: ANSWER_OPTIONS[allAnswers[index]] ?? "",
+        answer: answerLabelsRef.current[index] ?? ANSWER_OPTIONS[allAnswers[index]] ?? "",
       })),
       category: routeLabel ?? labelRef.current,
     });
@@ -699,12 +750,19 @@ function PausaApp() {
       category: routeLabel ?? "standard",
       question_count: questions.length,
       seconds_to_verdict: secondsSinceStart(),
+      materials_found: materialRef.current != null,
+      synthetic_share_bucket: syntheticBucket(materialRef.current),
     });
     setStep("result");
   }
 
-  async function answer(choice: Choice) {
+  async function answer(choice: Choice, label?: string) {
     record({ name: "question_answered", index: qIndex, total: questions.length });
+    answerLabelsRef.current = [...answerLabelsRef.current, label ?? ANSWER_OPTIONS[choice]];
+    if (questions[qIndex] === MATERIALS_ASK) {
+      const picked = MATERIALS_CHOICES.find((option) => option.label === label);
+      materialRef.current = picked?.kind ? readingFromShopper(picked.kind) : null;
+    }
     const next = [...answers, choice];
     setAnswers(next);
     if (next.length < questions.length) {
@@ -757,10 +815,21 @@ function PausaApp() {
     setStep("deep-loading");
     const allAnswers = [...answers, ...nextDeep];
     const allQuestions = [...questions, ...deepQuestions];
-    const { decision, score } = scoreAnswers(allAnswers);
+    const scored = scoreAnswers(allAnswers);
     const priceNum = price ? parseFloat(price) : undefined;
+    const decision = nudgeForMaterials(
+      scored.decision,
+      materialRef.current,
+      priceNum != null && Number.isFinite(priceNum) ? priceNum : null,
+    );
+    const score = scored.score;
     const signals = buildSignals(item.trim(), allQuestions, allAnswers, priceNum);
-    let explanation = fallbackExplanation(decision);
+    if (materialRef.current) signals.push(`Materials: ${materialRef.current.summary}`);
+    const note = materialRef.current
+      ? marketingNote(`${item} ${materialAboutRef.current}`, materialRef.current)
+      : null;
+    if (note) signals.push(note);
+    let explanation = note ?? fallbackExplanation(decision);
     try {
       const r = await fetchExplanation({
         data: { item: item.trim(), decision, signals, deep: true },
@@ -777,6 +846,7 @@ function PausaApp() {
     } catch {
       /* keep fallback */
     }
+    if (note && !explanation.includes(note)) explanation = `${note} ${explanation}`.slice(0, 600);
     setLimitMessage(null);
     updateRecord(result.id, { decision, explanation, questions: allQuestions });
     remember({
@@ -786,7 +856,8 @@ function PausaApp() {
       reason: explanation,
       qa: allQuestions.map((question, index) => ({
         question,
-        answer: ANSWER_OPTIONS[allAnswers[index]] ?? "",
+        answer:
+          answerLabelsRef.current[index] ?? ANSWER_OPTIONS[allAnswers[index]] ?? "",
       })),
       category: routeLabel ?? labelRef.current,
     });
@@ -856,6 +927,7 @@ function PausaApp() {
     }
     quizRef.current.index = qIndex - 1;
     setAnswers(answers.slice(0, -1));
+    answerLabelsRef.current = answerLabelsRef.current.slice(0, -1);
     setQIndex(qIndex - 1);
   }
 
@@ -985,6 +1057,7 @@ function PausaApp() {
           total={questions.length}
           prompt={questions[qIndex]}
           onAnswer={answer}
+          choices={questions[qIndex] === MATERIALS_ASK ? MATERIALS_CHOICES : undefined}
           onBack={goBack}
           price={qIndex === 0 ? price : undefined}
           onPrice={qIndex === 0 ? changePrice : undefined}
@@ -1704,6 +1777,7 @@ function QuestionScreen({
   total,
   prompt,
   onAnswer,
+  choices,
   onBack,
   deep = false,
   price,
@@ -1716,7 +1790,8 @@ function QuestionScreen({
   index: number;
   total: number;
   prompt: string;
-  onAnswer: (c: Choice) => void;
+  onAnswer: (c: Choice, label?: string) => void;
+  choices?: { label: string; score: Choice }[];
   onBack: () => void;
   deep?: boolean;
   price?: string;
@@ -1764,18 +1839,20 @@ function QuestionScreen({
         {modeSwitch}
 
         <div className="space-y-3 mt-auto">
-          {ANSWER_OPTIONS.map((opt, i) => (
-            <button
-              key={opt}
-              onClick={() => onAnswer(i as Choice)}
-              className={cn(
-                "w-full rounded-[16px] px-5 py-[18px] text-center text-base font-medium active:scale-[0.99] transition",
-                answerStyles[i],
-              )}
-            >
-              {opt}
-            </button>
-          ))}
+          {(choices ?? ANSWER_OPTIONS.map((label, score) => ({ label, score: score as Choice }))).map(
+            (option, i) => (
+              <button
+                key={option.label}
+                onClick={() => onAnswer(option.score, option.label)}
+                className={cn(
+                  "w-full rounded-[16px] px-5 py-[18px] text-center text-base font-medium active:scale-[0.99] transition",
+                  answerStyles[Math.min(i, 2)],
+                )}
+              >
+                {option.label}
+              </button>
+            ),
+          )}
         </div>
       </div>
     </main>

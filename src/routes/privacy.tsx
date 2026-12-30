@@ -54,7 +54,8 @@ function PrivacyPage() {
           <h2 className="text-base font-semibold">What you type</h2>
           <p className="text-sm font-light leading-relaxed">
             The item, the price if you add one, and your answers are sent to this site&rsquo;s
-            server. The server sends them to Anthropic, an AI company, to write the questions and a
+            server. If the extension finds what a garment is made of, that material line is sent
+            too. The server sends them to Anthropic, an AI company, to write the questions and a
             short explanation.
           </p>
           <p className="text-sm font-light leading-relaxed">

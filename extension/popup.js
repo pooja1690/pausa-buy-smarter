@@ -14,6 +14,8 @@ const vDeep = document.getElementById("vDeep");
 const APP_URL = "https://askpausa.com/";
 
 let fullItemTitle = "";
+let materialLine = "";
+let materialAbout = "";
 
 async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -127,12 +129,24 @@ function extractInPage() {
       if (p) { price = p; break; }
     }
   }
-  return { title, price, url: location.href };
+  let material = "";
+  if (typeof ld?.material === "string") material = clean(ld.material);
+  else if (Array.isArray(ld?.material)) material = clean(ld.material.filter((part) => typeof part === "string").join(" / "));
+  if (!material) {
+    const page = clean(document.body?.innerText || "");
+    const labeled = page.match(/\bmaterials?\s*[:\-]\s*((?:\d+(?:\.\d+)?\s*%\s*[A-Za-z][A-Za-z -]{1,24}\s*(?:\/|,|and)?\s*){1,8})/i);
+    if (labeled) {
+      const parts = [...labeled[1].matchAll(/(\d+(?:\.\d+)?)\s*%\s*([A-Za-z]+)/g)].map((part) => part[1] + "% " + part[2]);
+      material = parts.join(" / ");
+    }
+  }
+  const about = clean(ld?.description || metaContent(['meta[name="description"]','meta[property="og:description"]'])).slice(0, 180);
+  return { title, price, material: material.slice(0, 180), about, url: location.href };
 }
 
 async function getProduct(tab) {
   const cached = await getCachedProduct(tab.id);
-  if (cached?.title) return cached;
+  if (cached?.title && cached.material) return cached;
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -222,6 +236,8 @@ function buildOpenUrl() {
     url.searchParams.set("autostart", "1");
   }
   if (price) url.searchParams.set("price", price);
+  if (materialLine) url.searchParams.set("material", materialLine.slice(0, 180));
+  if (materialAbout) url.searchParams.set("about", materialAbout.slice(0, 180));
   return url.toString();
 }
 
@@ -269,6 +285,8 @@ async function refresh() {
   const product = await getProduct(tab);
   if (product?.title && !itemEl.value) setItem(product.title.slice(0, 200));
   if (product?.price != null && !priceEl.value) priceEl.value = String(product.price);
+  if (product?.material) materialLine = String(product.material).slice(0, 180);
+  if (product?.about) materialAbout = String(product.about).slice(0, 180);
 
   const { mutedSites = {} } = await chrome.storage.local.get("mutedSites");
   const muted = !!mutedSites[host];

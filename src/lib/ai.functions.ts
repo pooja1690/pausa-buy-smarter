@@ -263,13 +263,20 @@ const readingKinds = ["kit", "lego", "toy", "accessory", "replica", "real", "pla
 
 export const generateQuestions = createServerFn({ method: "POST" })
   .inputValidator(
-    (d: { item: string; count?: number; interpretation?: string | null; kind?: ReadingKind }) =>
+    (d: {
+      item: string;
+      count?: number;
+      interpretation?: string | null;
+      kind?: ReadingKind;
+      materials?: string | null;
+    }) =>
       z
         .object({
           item: itemField,
           count: z.number().int().min(3).max(5).optional(),
           interpretation: z.string().trim().max(300).nullable().optional(),
           kind: z.enum(readingKinds).optional(),
+          materials: z.string().trim().max(200).nullable().optional(),
         })
         .parse(d),
   )
@@ -292,9 +299,10 @@ Rules:
 - Output ONLY a JSON array of ${count} strings. No prose, no keys, no markdown.`;
 
     const reading = data.interpretation ? `\nInterpretation: ${data.interpretation}` : "";
+    const materials = data.materials ? `\nMaterials: ${data.materials}` : "";
     const raw = await callClaude(
       system,
-      `Item: ${data.item}${reading}\n\nReturn the JSON array now.`,
+      `Item: ${data.item}${reading}${materials}\n\nReturn the JSON array now.`,
       500,
       "questions",
     );

@@ -119,6 +119,8 @@ export const analyticsEventSchema = z.discriminatedUnion("name", [
       category: routeCategoryField,
       question_count: countField,
       seconds_to_verdict: secondsField,
+      materials_found: z.boolean().optional(),
+      synthetic_share_bucket: z.enum(["none", "low", "mid", "high"]).optional(),
       source: sourceField,
     })
     .strict(),
