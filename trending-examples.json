@@ -1,12 +1,28 @@
 {
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2026-12-31",
   "examples": [
     {
-      "text": "$4 Anthropologie viral glass, 75% off",
+      "text": "$18 Rhode peptide lip treatment everyone got for Christmas",
       "category": "quick"
     },
     {
-      "text": "$35 '67' crewneck for New Year's Eve",
+      "text": "$40 Nodpod weighted sleep mask",
+      "category": "quick"
+    },
+    {
+      "text": "$59 hair towel from a TikTok Christmas haul",
+      "category": "quick"
+    },
+    {
+      "text": "$30 Jellycat bunny as a late gift",
+      "category": "quick"
+    },
+    {
+      "text": "$45 MERV 8 air filter 2-pack for winter",
+      "category": "quick"
+    },
+    {
+      "text": "$30 sequin top for New Year's Eve tonight",
       "category": "quick"
     },
     {
@@ -14,35 +30,11 @@
       "category": "quick"
     },
     {
-      "text": "$35 portable blender for morning smoothies",
-      "category": "quick"
-    },
-    {
-      "text": "$30 glass meal-prep containers for January",
-      "category": "quick"
-    },
-    {
-      "text": "$20 weighted sleep mask for better sleep",
-      "category": "quick"
-    },
-    {
       "text": "$20 undated planner to plan my 2027",
       "category": "quick"
     },
     {
-      "text": "$13 Vanicream moisturizer everyone is restocking",
-      "category": "quick"
-    },
-    {
-      "text": "$40 Renpho smart scale for New Year goals",
-      "category": "quick"
-    },
-    {
-      "text": "$81 Lola blanket, 35% off",
-      "category": "quick"
-    },
-    {
-      "text": "$70 heated vest for cold commutes",
+      "text": "$35 portable blender for morning smoothies",
       "category": "quick"
     },
     {
@@ -50,35 +42,35 @@
       "category": "quick"
     },
     {
-      "text": "$100 adjustable dumbbells for my apartment",
+      "text": "$81 Lola blanket, 35% off",
       "category": "quick"
     },
     {
-      "text": "Lululemon winter sale leggings, up to 60% off",
+      "text": "$40 Renpho smart scale for New Year goals",
       "category": "quick"
     },
     {
-      "text": "$230 Roku 55-inch QLED TV for my bedroom",
+      "text": "$350 LED face mask from my Christmas wishlist",
       "category": "standard"
     },
     {
-      "text": "Apple Watch Series 12 at $100 off for 2027 fitness",
+      "text": "$349 Oura Ring 4 for better sleep",
       "category": "standard"
     },
     {
-      "text": "$305 Whoop 5.0 band, $54 off",
+      "text": "$170 Hatch Restore 3 sunrise alarm clock",
       "category": "standard"
     },
     {
-      "text": "$160 Marcy exercise bike for a home gym",
+      "text": "$325 faux fur throw for my bedroom",
       "category": "standard"
     },
     {
-      "text": "$347 Coach Brooklyn bag, 30% off",
+      "text": "$559 renewed Canon EOS 80D to start photography",
       "category": "standard"
     },
     {
-      "text": "$539 HexClad cookware set, 46% off",
+      "text": "$1,030 Cosmo 5-burner gas range for a kitchen upgrade",
       "category": "standard"
     },
     {
@@ -86,19 +78,15 @@
       "category": "standard"
     },
     {
-      "text": "$25 Fire TV Stick 4K vs $50 Fire TV Stick 4K Max",
+      "text": "Oura Ring 4 vs Whoop 5.0 for sleep",
       "category": "compare"
-    },
-    {
-      "text": "Whoop 5.0 vs Apple Watch Series 12 for fitness",
-      "category": "compare"
-    },
-    {
-      "text": "$1,200 January ski weekend in Colorado for two",
-      "category": "plan"
     },
     {
       "text": "$500 New Year's Eve party for 20 at home",
+      "category": "plan"
+    },
+    {
+      "text": "$1,200 January ski weekend in Colorado for two",
       "category": "plan"
     }
   ]
