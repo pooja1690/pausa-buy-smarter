@@ -1,92 +1,96 @@
 {
-  "updatedAt": "2026-12-31",
+  "updatedAt": "2027-01-01",
   "examples": [
     {
-      "text": "$18 Rhode peptide lip treatment everyone got for Christmas",
+      "text": "$30 Owala FreeSip bottle for my 2027 hydration goal",
       "category": "quick"
     },
     {
-      "text": "$40 Nodpod weighted sleep mask",
+      "text": "$100 walking pad for under my desk",
       "category": "quick"
     },
     {
-      "text": "$59 hair towel from a TikTok Christmas haul",
+      "text": "$40 timed lock box to stop doomscrolling",
       "category": "quick"
     },
     {
-      "text": "$30 Jellycat bunny as a late gift",
+      "text": "$15 Bare Anatomy hair spray from TikTok Shop",
       "category": "quick"
     },
     {
-      "text": "$45 MERV 8 air filter 2-pack for winter",
+      "text": "$30 CC cream everyone's posting on TikTok",
       "category": "quick"
     },
     {
-      "text": "$30 sequin top for New Year's Eve tonight",
+      "text": "$29 KKPeople bodysuit from TikTok Shop",
       "category": "quick"
     },
     {
-      "text": "$25 resistance band set for a 2027 home workout",
+      "text": "$28 bamboo drawer dividers for a January reset",
       "category": "quick"
     },
     {
-      "text": "$20 undated planner to plan my 2027",
+      "text": "$10 lined journal to start 2027",
       "category": "quick"
     },
     {
-      "text": "$35 portable blender for morning smoothies",
+      "text": "$9 beginner watercolor book for a new hobby",
       "category": "quick"
     },
     {
-      "text": "$99 JBL Flip 7 speaker after Christmas",
+      "text": "$17 Bentgo salad container for meal prep",
       "category": "quick"
     },
     {
-      "text": "$81 Lola blanket, 35% off",
+      "text": "$40 JBL Tune 245NC earbuds, $70 off",
       "category": "quick"
     },
     {
-      "text": "$40 Renpho smart scale for New Year goals",
+      "text": "$45 Echo Spot with my Christmas gift card",
       "category": "quick"
     },
     {
-      "text": "$350 LED face mask from my Christmas wishlist",
+      "text": "$35 vintage jacket on Depop",
+      "category": "quick"
+    },
+    {
+      "text": "$1,099 M4 MacBook Air, $200 off",
       "category": "standard"
     },
     {
-      "text": "$349 Oura Ring 4 for better sleep",
+      "text": "$150 Beats Studio Pro at half price",
       "category": "standard"
     },
     {
-      "text": "$170 Hatch Restore 3 sunrise alarm clock",
+      "text": "$199 Galaxy Tab A11 Plus for notes and streaming",
       "category": "standard"
     },
     {
-      "text": "$325 faux fur throw for my bedroom",
+      "text": "$113 Blueair purifier with a sunrise alarm",
       "category": "standard"
     },
     {
-      "text": "$559 renewed Canon EOS 80D to start photography",
+      "text": "$120 Anker laptop power bank",
       "category": "standard"
     },
     {
-      "text": "$1,030 Cosmo 5-burner gas range for a kitchen upgrade",
+      "text": "$349 Oura Ring 4 for my 2027 sleep goals",
       "category": "standard"
     },
     {
-      "text": "$1,400 LG 65-inch C6 OLED, $1,300 off",
-      "category": "standard"
-    },
-    {
-      "text": "Oura Ring 4 vs Whoop 5.0 for sleep",
+      "text": "Owala FreeSip vs Stanley Quencher for the gym",
       "category": "compare"
     },
     {
-      "text": "$500 New Year's Eve party for 20 at home",
+      "text": "Beats Studio Pro vs AirPods Max",
+      "category": "compare"
+    },
+    {
+      "text": "$300 home gym setup for a small apartment",
       "category": "plan"
     },
     {
-      "text": "$1,200 January ski weekend in Colorado for two",
+      "text": "$800 long weekend in Miami to escape the cold",
       "category": "plan"
     }
   ]
