@@ -1,8 +1,44 @@
 {
-  "updatedAt": "2027-01-01",
+  "updatedAt": "2027-01-02",
   "examples": [
     {
-      "text": "$30 Owala FreeSip bottle for my 2027 hydration goal",
+      "text": "$87 Medicube body care set from TikTok Shop",
+      "category": "quick"
+    },
+    {
+      "text": "$23 stacking bracelet trending on TikTok Shop",
+      "category": "quick"
+    },
+    {
+      "text": "$20 automatic folding umbrella",
+      "category": "quick"
+    },
+    {
+      "text": "$15 sequin mini shorts for a concert",
+      "category": "quick"
+    },
+    {
+      "text": "$57 shearling slippers at half off",
+      "category": "quick"
+    },
+    {
+      "text": "$29 cashmere tech gloves, 40% off",
+      "category": "quick"
+    },
+    {
+      "text": "$70 Madewell slim-straight jeans on sale",
+      "category": "quick"
+    },
+    {
+      "text": "$78 Aritzia hooded scarf",
+      "category": "quick"
+    },
+    {
+      "text": "$30 dupe of my favorite $120 leggings",
+      "category": "quick"
+    },
+    {
+      "text": "$40 secondhand wool coat on Vinted",
       "category": "quick"
     },
     {
@@ -10,67 +46,27 @@
       "category": "quick"
     },
     {
-      "text": "$40 timed lock box to stop doomscrolling",
+      "text": "$30 Owala FreeSip bottle for my 2027 hydration goal",
       "category": "quick"
     },
     {
-      "text": "$15 Bare Anatomy hair spray from TikTok Shop",
+      "text": "$160 headphones: pay in 4 or just wait?",
       "category": "quick"
     },
     {
-      "text": "$30 CC cream everyone's posting on TikTok",
-      "category": "quick"
+      "text": "$128 Sorel winter boots, 25% off",
+      "category": "standard"
     },
     {
-      "text": "$29 KKPeople bodysuit from TikTok Shop",
-      "category": "quick"
+      "text": "$263 Aritzia Super Puff on sale",
+      "category": "standard"
     },
     {
-      "text": "$28 bamboo drawer dividers for a January reset",
-      "category": "quick"
-    },
-    {
-      "text": "$10 lined journal to start 2027",
-      "category": "quick"
-    },
-    {
-      "text": "$9 beginner watercolor book for a new hobby",
-      "category": "quick"
-    },
-    {
-      "text": "$17 Bentgo salad container for meal prep",
-      "category": "quick"
-    },
-    {
-      "text": "$40 JBL Tune 245NC earbuds, $70 off",
-      "category": "quick"
-    },
-    {
-      "text": "$45 Echo Spot with my Christmas gift card",
-      "category": "quick"
-    },
-    {
-      "text": "$35 vintage jacket on Depop",
-      "category": "quick"
+      "text": "$449 artificial tree on clearance for next year",
+      "category": "standard"
     },
     {
       "text": "$1,099 M4 MacBook Air, $200 off",
-      "category": "standard"
-    },
-    {
-      "text": "$150 Beats Studio Pro at half price",
-      "category": "standard"
-    },
-    {
-      "text": "$199 Galaxy Tab A11 Plus for notes and streaming",
-      "category": "standard"
-    },
-    {
-      "text": "$113 Blueair purifier with a sunrise alarm",
-      "category": "standard"
-    },
-    {
-      "text": "$120 Anker laptop power bank",
       "category": "standard"
     },
     {
@@ -78,19 +74,23 @@
       "category": "standard"
     },
     {
-      "text": "Owala FreeSip vs Stanley Quencher for the gym",
+      "text": "$200 carry-on suitcase for 2027 trips",
+      "category": "standard"
+    },
+    {
+      "text": "Sorel Tivoli vs UGG boots for snow",
       "category": "compare"
     },
     {
-      "text": "Beats Studio Pro vs AirPods Max",
+      "text": "Vinted vs Depop for a $50 vintage jacket",
       "category": "compare"
     },
     {
-      "text": "$300 home gym setup for a small apartment",
+      "text": "$1,200 ski weekend in Colorado for two",
       "category": "plan"
     },
     {
-      "text": "$800 long weekend in Miami to escape the cold",
+      "text": "$500 budget for a post-holiday sales haul",
       "category": "plan"
     }
   ]
